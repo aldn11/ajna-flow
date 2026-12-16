@@ -4,6 +4,7 @@ import {
   SCHEMA_VERSION,
   bundleExtensionForKind,
 } from "./common";
+import type { Stroke } from "./ink-engine/types";
 
 export type VaultErrorCode =
   | "NO_ACTIVE_VAULT"
@@ -72,7 +73,7 @@ export interface CanvasDocument extends EntityMetadata {
   viewport: CanvasViewport;
   cards: Record<string, unknown>[];
   connectors: Record<string, unknown>[];
-  strokes: Record<string, unknown>[];
+  strokes: Stroke[];
 }
 
 export interface NotebookDocument extends EntityMetadata {

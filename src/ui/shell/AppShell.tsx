@@ -1,9 +1,11 @@
-import { type ReactNode, useCallback, useEffect, useMemo } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AlertCircle, PanelLeft, Settings, X } from "lucide-react";
 import { type DialogClient, createDefaultDialogClient } from "../../adapters/tauri/dialogClient";
 import { type SettingsClient, isTauriRuntime } from "../../adapters/tauri/settingsClient";
 import { type VaultClient, createDefaultVaultClient } from "../../adapters/tauri/vaultClient";
+import { InkDocumentHost } from "../ink/InkDocumentHost";
+import { useInkToolStore } from "../stores/inkToolStore";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useTabsStore } from "../stores/tabsStore";
 import { useToastStore } from "../stores/toastStore";
@@ -48,7 +50,9 @@ export function AppShell({
 
   const hydrated = useSettingsStore((state) => state.hydrated);
   const activeVaultPathSetting = useSettingsStore((state) => state.settings.activeVaultPath);
+  const inkPresetsSetting = useSettingsStore((state) => state.settings.inkPresets);
   const hydrateSettings = useSettingsStore((state) => state.hydrate);
+  const syncInkPresets = useInkToolStore((state) => state.syncFromAppSettings);
   const modalOpen = useSettingsStore((state) => state.modalOpen);
   const openSettingsModal = useSettingsStore((state) => state.openModal);
   const pushToast = useToastStore((state) => state.pushToast);
@@ -73,6 +77,16 @@ export function AppShell({
       pushToast("warning", "Unable to load saved settings; using defaults.");
     });
   }, [hydrateSettings, settingsClient, pushToast]);
+
+  const inkPresetsHydratedRef = useRef(false);
+
+  useEffect(() => {
+    if (!hydrated || inkPresetsHydratedRef.current) {
+      return;
+    }
+    inkPresetsHydratedRef.current = true;
+    syncInkPresets(inkPresetsSetting);
+  }, [hydrated, inkPresetsSetting, syncInkPresets]);
 
   useEffect(() => {
     if (!hydrated) {
@@ -232,13 +246,11 @@ export function AppShell({
                 dialogClient={dialogClient}
               />
             ) : activeTab ? (
-              <div className="surface-placeholder">
-                <h2>{activeTab.title}</h2>
-                <p>
-                  Active {activeTab.kind === "pinned-pdf" ? "Pinned PDF" : activeTab.kind} surface
-                  ready.
-                </p>
-              </div>
+              <InkDocumentHost
+                documentId={activeTab.id}
+                vaultClient={vaultClient}
+                settingsClient={settingsClient}
+              />
             ) : (
               <div className="surface-placeholder">
                 <h2>Ajna-Flow</h2>

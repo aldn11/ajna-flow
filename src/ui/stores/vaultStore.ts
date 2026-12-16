@@ -8,6 +8,7 @@ import {
   type VaultTreeEntry,
   isVaultErrorPayload,
 } from "../../domain";
+import { useInkHistoryStore } from "./inkHistoryStore";
 import { useSettingsStore } from "./settingsStore";
 import { useTabsStore } from "./tabsStore";
 
@@ -522,6 +523,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     }
 
     useTabsStore.getState().closeTab(tabId);
+    useInkHistoryStore.getState().clearDocument(tabId);
     set((state) => {
       if (!(tabId in state.openDocuments)) {
         return state;
@@ -537,6 +539,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
 
   reset: () => {
     clearAllTimers();
+    useInkHistoryStore.getState().reset();
     set({
       status: "idle",
       activeVaultPath: null,

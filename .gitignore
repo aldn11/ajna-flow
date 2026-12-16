@@ -1,0 +1,26 @@
+# Internal engineering documentation (never commit to Git)
+GLOSSARY.md
+GLOSSARY-MAP.md
+AGENTS.md
+CLAUDE.md
+docs/
+
+# Dependencies
+node_modules/
+
+# Frontend build & test artifacts
+dist/
+coverage/
+*.local
+
+# Rust / Tauri build artifacts
+src-tauri/target/
+src-tauri/gen/
+
+# Editor / OS clutter
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/

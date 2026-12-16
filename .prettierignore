@@ -1,0 +1,9 @@
+dist/
+node_modules/
+package-lock.json
+src-tauri/
+docs/
+AGENTS.md
+CLAUDE.md
+GLOSSARY.md
+GLOSSARY-MAP.md

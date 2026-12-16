@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import {
   type AssetDescriptor,
   type CreateDocumentRequest,
@@ -31,6 +31,7 @@ export interface VaultClient {
   saveDocument(bundleRelPath: string, payload: DocumentPayload): Promise<void>;
   importAsset(bundleRelPath: string, request: ImportAssetRequest): Promise<AssetDescriptor>;
   resolveAssetPath(bundleRelPath: string, assetRelPath: string): Promise<string>;
+  resolveAssetUrl(bundleRelPath: string, assetRelPath: string): Promise<string>;
   loadPdfAnnotations(bundleRelPath: string, assetId: string): Promise<PdfAnnotationOverlay>;
   savePdfAnnotations(
     bundleRelPath: string,
@@ -82,6 +83,11 @@ export class TauriVaultClient implements VaultClient {
 
   async resolveAssetPath(bundleRelPath: string, assetRelPath: string): Promise<string> {
     return invoke<string>("vault_resolve_asset_path", { bundleRelPath, assetRelPath });
+  }
+
+  async resolveAssetUrl(bundleRelPath: string, assetRelPath: string): Promise<string> {
+    const resolved = await this.resolveAssetPath(bundleRelPath, assetRelPath);
+    return convertFileSrc(resolved);
   }
 
   async loadPdfAnnotations(bundleRelPath: string, assetId: string): Promise<PdfAnnotationOverlay> {
@@ -545,6 +551,26 @@ export class InMemoryVaultClient implements VaultClient {
       throw createVaultError("NOT_FOUND", `asset not found at '${bundleRelPath}/${assetRelPath}'`);
     }
     return `memory://${bundleRelPath}/${assetRelPath}`;
+  }
+
+  async resolveAssetUrl(bundleRelPath: string, assetRelPath: string): Promise<string> {
+    const resolved = await this.resolveAssetPath(bundleRelPath, assetRelPath);
+    return this.getAssetDataUrl(bundleRelPath, assetRelPath) ?? resolved;
+  }
+
+  getAssetDataUrl(bundleRelPath: string, assetRelPath: string): string | null {
+    const bundle = this.bundles.get(bundleRelPath);
+    const stored = bundle?.assets.get(assetRelPath);
+    if (!stored) {
+      return null;
+    }
+    let binary = "";
+    const bytes = stored.bytes;
+    for (let i = 0; i < bytes.length; i += 1) {
+      binary += String.fromCharCode(bytes[i] ?? 0);
+    }
+    const base64 = typeof btoa === "function" ? btoa(binary) : "";
+    return `data:${stored.descriptor.mimeType};base64,${base64}`;
   }
 
   async loadPdfAnnotations(bundleRelPath: string, assetId: string): Promise<PdfAnnotationOverlay> {

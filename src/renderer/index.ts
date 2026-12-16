@@ -1,3 +1,5 @@
+export { CanvasView, type CanvasViewProps } from "./canvas/CanvasView";
+export { asHtmlElement, isEditableTarget } from "./dom/isEditableTarget";
 export { InkSurface, type InkSurfaceProps } from "./ink/InkSurface";
 export {
   clearPencilGrainCache,

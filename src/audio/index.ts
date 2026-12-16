@@ -1,2 +1,10 @@
-// Global cross-tab audio playback store and controller live here.
-export {};
+export {
+  PLAYBACK_RATES,
+  isTrackVisibleInMiniPlayer,
+  setAudioElementFactoryForTests,
+  useAudioPlayerStore,
+  type ActiveAudioTrack,
+  type AudioElementLike,
+  type AudioPlayerState,
+  type PlaybackRate,
+} from "./audioPlayerStore";

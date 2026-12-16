@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Palette, Trash2 } from "lucide-react";
+import { Palette, Trash2, Unlink } from "lucide-react";
 import {
   type Bounds,
   DEFAULT_MOUSE_PRESSURE,
@@ -53,6 +53,7 @@ export interface InkSurfaceProps {
   onCommitErase?: (nextStrokes: Stroke[], removedIds: string[], addedStrokes: Stroke[]) => void;
   onCommitLassoTransform?: (nextStrokes: Stroke[]) => void;
   onDeleteSelectedStrokes?: (selectedIds: string[]) => void;
+  onDetachSelectedStrokes?: (selectedIds: string[]) => void;
   onSelectionChange?: (selectedIds: string[]) => void;
 }
 
@@ -138,6 +139,7 @@ export function InkSurface({
   onCommitErase,
   onCommitLassoTransform,
   onDeleteSelectedStrokes,
+  onDetachSelectedStrokes,
   onSelectionChange,
 }: InkSurfaceProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -714,6 +716,18 @@ export function InkSurface({
     [strokes, selectedIdSet, onCommitLassoTransform],
   );
 
+  const hasAnchoredSelection = useMemo(
+    () =>
+      selectedIds.length > 0 &&
+      strokes.some((s) => selectedIdSet.has(s.id) && s.anchor.kind === "card"),
+    [strokes, selectedIdSet, selectedIds.length],
+  );
+
+  const handleDetachSelection = useCallback(() => {
+    if (!hasAnchoredSelection || !onDetachSelectedStrokes) return;
+    onDetachSelectedStrokes(selectedIds);
+  }, [hasAnchoredSelection, onDetachSelectedStrokes, selectedIds]);
+
   const handleDeleteSelection = useCallback(() => {
     if (selectedIds.length === 0) return;
     onDeleteSelectedStrokes?.(selectedIds);
@@ -771,6 +785,18 @@ export function InkSurface({
               onChange={(event) => handleRecolorSelection(event.target.value)}
             />
           </label>
+          {hasAnchoredSelection && onDetachSelectedStrokes && (
+            <button
+              type="button"
+              className="lasso-action-button"
+              aria-label="Ungroup / Detach Strokes"
+              title="Ungroup / Detach Strokes (Ctrl+Shift+G)"
+              onClick={handleDetachSelection}
+            >
+              <Unlink size={14} aria-hidden="true" />
+              <span>Detach</span>
+            </button>
+          )}
           <button
             type="button"
             className="lasso-action-button lasso-action-danger"

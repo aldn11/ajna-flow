@@ -30,6 +30,9 @@ describe("InMemoryVaultClient", () => {
     const resolved = await client.resolveAssetPath(moved.relPath, asset.relativePath);
     expect(resolved).toContain(asset.relativePath);
 
+    const resolvedUrl = await client.resolveAssetUrl(moved.relPath, asset.relativePath);
+    expect(resolvedUrl).toMatch(/^data:application\/pdf;base64,/);
+
     const emptyOverlay = await client.loadPdfAnnotations(moved.relPath, asset.id);
     expect(emptyOverlay.schemaVersion).toBe(SCHEMA_VERSION);
     expect(emptyOverlay.pages).toEqual({});

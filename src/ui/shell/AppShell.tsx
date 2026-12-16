@@ -4,6 +4,7 @@ import { AlertCircle, PanelLeft, Settings, X } from "lucide-react";
 import { type DialogClient, createDefaultDialogClient } from "../../adapters/tauri/dialogClient";
 import { type SettingsClient, isTauriRuntime } from "../../adapters/tauri/settingsClient";
 import { type VaultClient, createDefaultVaultClient } from "../../adapters/tauri/vaultClient";
+import { CanvasDocumentHost } from "../canvas/CanvasDocumentHost";
 import { InkDocumentHost } from "../ink/InkDocumentHost";
 import { useInkToolStore } from "../stores/inkToolStore";
 import { useSettingsStore } from "../stores/settingsStore";
@@ -12,6 +13,7 @@ import { useToastStore } from "../stores/toastStore";
 import { useVaultStore } from "../stores/vaultStore";
 import { VaultOnboarding } from "../vault/VaultOnboarding";
 import { VaultSidebar } from "../vault/VaultSidebar";
+import { AudioMiniPlayer } from "./AudioMiniPlayer";
 import { SettingsModal } from "./SettingsModal";
 import { SidebarFrame } from "./SidebarFrame";
 import { TabBar } from "./TabBar";
@@ -246,11 +248,19 @@ export function AppShell({
                 dialogClient={dialogClient}
               />
             ) : activeTab ? (
-              <InkDocumentHost
-                documentId={activeTab.id}
-                vaultClient={vaultClient}
-                settingsClient={settingsClient}
-              />
+              activeTab.kind === "canvas" ? (
+                <CanvasDocumentHost
+                  documentId={activeTab.id}
+                  vaultClient={vaultClient}
+                  settingsClient={settingsClient}
+                />
+              ) : (
+                <InkDocumentHost
+                  documentId={activeTab.id}
+                  vaultClient={vaultClient}
+                  settingsClient={settingsClient}
+                />
+              )
             ) : (
               <div className="surface-placeholder">
                 <h2>Ajna-Flow</h2>
@@ -259,6 +269,8 @@ export function AppShell({
             ))}
         </main>
       </div>
+
+      <AudioMiniPlayer />
 
       <SettingsModal
         settingsClient={settingsClient}

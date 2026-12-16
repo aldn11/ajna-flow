@@ -8,6 +8,9 @@ import {
   type VaultTreeEntry,
   isVaultErrorPayload,
 } from "../../domain";
+import { useAudioPlayerStore } from "../../audio";
+import { useCanvasHistoryStore } from "./canvasHistoryStore";
+import { useCanvasViewportStore } from "./canvasViewportStore";
 import { useInkHistoryStore } from "./inkHistoryStore";
 import { useSettingsStore } from "./settingsStore";
 import { useTabsStore } from "./tabsStore";
@@ -244,6 +247,10 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     const tree = await vaultClient.listTree();
 
     clearAllTimers();
+    useAudioPlayerStore.getState().stop();
+    useCanvasViewportStore.getState().reset();
+    useCanvasHistoryStore.getState().reset();
+    useInkHistoryStore.getState().reset();
     useTabsStore.getState().closeAllTabs();
     set({
       status: "ready",
@@ -312,6 +319,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     for (const { docId, nextTitle } of renames) {
       tabsStore.renameTab(docId, nextTitle);
     }
+    useAudioPlayerStore.getState().relocateBundle(relPath, renamed.relPath);
 
     return renamed;
   },
@@ -341,6 +349,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     for (const { docId, nextPath } of pathUpdates) {
       tabsStore.updateTabDocumentPath(docId, nextPath);
     }
+    useAudioPlayerStore.getState().relocateBundle(relPath, moved.relPath);
 
     return moved;
   },
@@ -377,8 +386,10 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     });
 
     const tabsStore = useTabsStore.getState();
+    useAudioPlayerStore.getState().stopIfMatchesBundle(relPath);
     for (const docId of removedDocIds) {
       clearTimer(docId);
+      useCanvasViewportStore.getState().clearDocument(docId);
       tabsStore.closeTab(docId);
     }
   },
@@ -452,8 +463,39 @@ export const useVaultStore = create<VaultState>((set, get) => ({
 
   flushDocument: async (documentId, vaultClient) => {
     clearTimer(documentId);
-    const record = get().openDocuments[documentId];
-    if (!record || !record.dirty) {
+    let record = get().openDocuments[documentId];
+    if (!record) {
+      return true;
+    }
+
+    if (record.payload.kind === "canvas") {
+      const liveViewport = useCanvasViewportStore.getState().viewports[documentId];
+      if (
+        liveViewport &&
+        (liveViewport.x !== record.payload.viewport.x ||
+          liveViewport.y !== record.payload.viewport.y ||
+          liveViewport.zoom !== record.payload.viewport.zoom)
+      ) {
+        const updatedRecord: OpenDocumentRecord = {
+          ...record,
+          dirty: true,
+          payload: {
+            ...record.payload,
+            viewport: liveViewport,
+            updatedAt: new Date().toISOString(),
+          },
+        };
+        record = updatedRecord;
+        set((state) => ({
+          openDocuments: {
+            ...state.openDocuments,
+            [documentId]: updatedRecord,
+          },
+        }));
+      }
+    }
+
+    if (!record.dirty) {
       return true;
     }
 
@@ -497,8 +539,23 @@ export const useVaultStore = create<VaultState>((set, get) => ({
   },
 
   flushAllPendingSaves: async (vaultClient) => {
+    const liveViewports = useCanvasViewportStore.getState().viewports;
     const dirtyIds = Object.values(get().openDocuments)
-      .filter((record) => record.dirty)
+      .filter((record) => {
+        if (record.dirty) return true;
+        if (record.payload.kind === "canvas") {
+          const vp = liveViewports[record.id];
+          if (
+            vp &&
+            (vp.x !== record.payload.viewport.x ||
+              vp.y !== record.payload.viewport.y ||
+              vp.zoom !== record.payload.viewport.zoom)
+          ) {
+            return true;
+          }
+        }
+        return false;
+      })
       .map((record) => record.id);
 
     if (dirtyIds.length === 0) {
@@ -513,7 +570,15 @@ export const useVaultStore = create<VaultState>((set, get) => ({
 
   closeDocumentTab: async (tabId, vaultClient) => {
     const record = get().openDocuments[tabId];
-    if (record?.dirty) {
+    const liveViewport = useCanvasViewportStore.getState().viewports[tabId];
+    const hasPendingViewport =
+      record?.payload.kind === "canvas" &&
+      liveViewport !== undefined &&
+      (liveViewport.x !== record.payload.viewport.x ||
+        liveViewport.y !== record.payload.viewport.y ||
+        liveViewport.zoom !== record.payload.viewport.zoom);
+
+    if (record?.dirty || hasPendingViewport) {
       const flushed = await get().flushDocument(tabId, vaultClient);
       if (!flushed) {
         return;
@@ -522,8 +587,11 @@ export const useVaultStore = create<VaultState>((set, get) => ({
       clearTimer(tabId);
     }
 
+    useAudioPlayerStore.getState().stopIfMatchesTab(tabId);
     useTabsStore.getState().closeTab(tabId);
     useInkHistoryStore.getState().clearDocument(tabId);
+    useCanvasHistoryStore.getState().clearDocument(tabId);
+    useCanvasViewportStore.getState().clearDocument(tabId);
     set((state) => {
       if (!(tabId in state.openDocuments)) {
         return state;
@@ -539,7 +607,10 @@ export const useVaultStore = create<VaultState>((set, get) => ({
 
   reset: () => {
     clearAllTimers();
+    useAudioPlayerStore.getState().reset();
     useInkHistoryStore.getState().reset();
+    useCanvasHistoryStore.getState().reset();
+    useCanvasViewportStore.getState().reset();
     set({
       status: "idle",
       activeVaultPath: null,

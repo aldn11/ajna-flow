@@ -4,6 +4,8 @@ import {
   SCHEMA_VERSION,
   bundleExtensionForKind,
 } from "./common";
+import type { CanvasCard } from "./canvas/cards";
+import type { Connector } from "./canvas/connectors";
 import type { Stroke } from "./ink-engine/types";
 
 export type VaultErrorCode =
@@ -71,8 +73,8 @@ export interface CanvasDocument extends EntityMetadata {
   kind: "canvas";
   title: string;
   viewport: CanvasViewport;
-  cards: Record<string, unknown>[];
-  connectors: Record<string, unknown>[];
+  cards: CanvasCard[];
+  connectors: Connector[];
   strokes: Stroke[];
 }
 

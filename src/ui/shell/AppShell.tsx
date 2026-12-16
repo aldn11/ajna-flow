@@ -1,9 +1,15 @@
-import { type ReactNode, useEffect } from "react";
-import { PanelLeft, Settings } from "lucide-react";
-import { type SettingsClient } from "../../adapters/tauri/settingsClient";
+import { type ReactNode, useCallback, useEffect, useMemo } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { AlertCircle, PanelLeft, Settings, X } from "lucide-react";
+import { type DialogClient, createDefaultDialogClient } from "../../adapters/tauri/dialogClient";
+import { type SettingsClient, isTauriRuntime } from "../../adapters/tauri/settingsClient";
+import { type VaultClient, createDefaultVaultClient } from "../../adapters/tauri/vaultClient";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useTabsStore } from "../stores/tabsStore";
 import { useToastStore } from "../stores/toastStore";
+import { useVaultStore } from "../stores/vaultStore";
+import { VaultOnboarding } from "../vault/VaultOnboarding";
+import { VaultSidebar } from "../vault/VaultSidebar";
 import { SettingsModal } from "./SettingsModal";
 import { SidebarFrame } from "./SidebarFrame";
 import { TabBar } from "./TabBar";
@@ -12,21 +18,55 @@ import "./theme.css";
 
 export interface AppShellProps {
   settingsClient: SettingsClient;
+  vaultClient?: VaultClient;
+  dialogClient?: DialogClient;
   sidebarContent?: ReactNode;
   children?: ReactNode;
 }
 
-export function AppShell({ settingsClient, sidebarContent, children }: AppShellProps) {
+export function AppShell({
+  settingsClient,
+  vaultClient: providedVaultClient,
+  dialogClient: providedDialogClient,
+  sidebarContent,
+  children,
+}: AppShellProps) {
+  const vaultClient = useMemo(
+    () => providedVaultClient ?? createDefaultVaultClient(),
+    [providedVaultClient],
+  );
+  const dialogClient = useMemo(
+    () => providedDialogClient ?? createDefaultDialogClient(),
+    [providedDialogClient],
+  );
+
   const sidebarOpen = useTabsStore((state) => state.sidebarOpen);
   const toggleSidebar = useTabsStore((state) => state.toggleSidebar);
   const tabs = useTabsStore((state) => state.tabs);
   const activeTabId = useTabsStore((state) => state.activeTabId);
-  const closeTab = useTabsStore((state) => state.closeTab);
   const cycleTab = useTabsStore((state) => state.cycleTab);
 
+  const hydrated = useSettingsStore((state) => state.hydrated);
+  const activeVaultPathSetting = useSettingsStore((state) => state.settings.activeVaultPath);
   const hydrateSettings = useSettingsStore((state) => state.hydrate);
+  const modalOpen = useSettingsStore((state) => state.modalOpen);
   const openSettingsModal = useSettingsStore((state) => state.openModal);
   const pushToast = useToastStore((state) => state.pushToast);
+
+  const vaultStatus = useVaultStore((state) => state.status);
+  const initializeFromSettings = useVaultStore((state) => state.initializeFromSettings);
+  const closeDocumentTab = useVaultStore((state) => state.closeDocumentTab);
+  const flushAllPendingSaves = useVaultStore((state) => state.flushAllPendingSaves);
+  const flushDocument = useVaultStore((state) => state.flushDocument);
+  const saveErrorBanner = useVaultStore((state) => state.saveErrorBanner);
+  const clearSaveErrorBanner = useVaultStore((state) => state.clearSaveErrorBanner);
+
+  const handleCloseTab = useCallback(
+    (tabId: string) => {
+      void closeDocumentTab(tabId, vaultClient);
+    },
+    [closeDocumentTab, vaultClient],
+  );
 
   useEffect(() => {
     void hydrateSettings(settingsClient).catch(() => {
@@ -35,6 +75,58 @@ export function AppShell({ settingsClient, sidebarContent, children }: AppShellP
   }, [hydrateSettings, settingsClient, pushToast]);
 
   useEffect(() => {
+    if (!hydrated) {
+      return;
+    }
+    void initializeFromSettings(activeVaultPathSetting, vaultClient);
+  }, [hydrated, activeVaultPathSetting, initializeFromSettings, vaultClient]);
+
+  useEffect(() => {
+    const handleBeforeUnload = () => {
+      void flushAllPendingSaves(vaultClient);
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+
+    let disposed = false;
+    let unlistenClose: (() => void) | undefined;
+
+    if (isTauriRuntime()) {
+      const appWindow = getCurrentWindow();
+      void appWindow
+        .onCloseRequested(async (event) => {
+          const hasDirty = Object.values(useVaultStore.getState().openDocuments).some(
+            (record) => record.dirty,
+          );
+          if (!hasDirty) {
+            return;
+          }
+          event.preventDefault();
+          const flushed = await flushAllPendingSaves(vaultClient);
+          if (flushed) {
+            await appWindow.destroy();
+          }
+        })
+        .then((unlisten) => {
+          if (disposed) {
+            unlisten();
+          } else {
+            unlistenClose = unlisten;
+          }
+        });
+    }
+
+    return () => {
+      disposed = true;
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      unlistenClose?.();
+    };
+  }, [flushAllPendingSaves, vaultClient]);
+
+  useEffect(() => {
+    if (modalOpen) {
+      return;
+    }
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!event.ctrlKey || event.altKey || event.metaKey) {
         return;
@@ -51,7 +143,7 @@ export function AppShell({ settingsClient, sidebarContent, children }: AppShellP
       if (key === "w" && !event.shiftKey) {
         if (activeTabId) {
           event.preventDefault();
-          closeTab(activeTabId);
+          handleCloseTab(activeTabId);
         }
         return;
       }
@@ -70,9 +162,12 @@ export function AppShell({ settingsClient, sidebarContent, children }: AppShellP
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeTabId, closeTab, cycleTab, openSettingsModal, toggleSidebar]);
+  }, [activeTabId, cycleTab, handleCloseTab, modalOpen, openSettingsModal, toggleSidebar]);
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
+
+  const resolvedSidebar =
+    sidebarContent ?? (vaultStatus === "ready" ? <VaultSidebar vaultClient={vaultClient} /> : null);
 
   return (
     <div className="app-shell">
@@ -88,7 +183,7 @@ export function AppShell({ settingsClient, sidebarContent, children }: AppShellP
           <PanelLeft size={16} aria-hidden="true" />
         </button>
 
-        <TabBar />
+        <TabBar onCloseTab={handleCloseTab} />
 
         <button
           type="button"
@@ -102,11 +197,41 @@ export function AppShell({ settingsClient, sidebarContent, children }: AppShellP
       </header>
 
       <div className="app-body">
-        <SidebarFrame open={sidebarOpen}>{sidebarContent}</SidebarFrame>
+        <SidebarFrame open={sidebarOpen}>{resolvedSidebar}</SidebarFrame>
 
         <main className="document-surface" aria-label="Active Document Surface">
+          {saveErrorBanner && (
+            <div className="save-error-banner" role="alert">
+              <AlertCircle size={15} aria-hidden="true" />
+              <span className="save-error-banner-text">
+                Failed to save <strong>{saveErrorBanner.title}</strong>: {saveErrorBanner.message}
+              </span>
+              <button
+                type="button"
+                className="vault-mini-button"
+                onClick={() => void flushDocument(saveErrorBanner.documentId, vaultClient)}
+              >
+                Retry
+              </button>
+              <button
+                type="button"
+                className="dismiss-button"
+                aria-label="Dismiss save error"
+                onClick={clearSaveErrorBanner}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
           {children ??
-            (activeTab ? (
+            (vaultStatus === "needs-onboarding" && !activeTab ? (
+              <VaultOnboarding
+                vaultClient={vaultClient}
+                settingsClient={settingsClient}
+                dialogClient={dialogClient}
+              />
+            ) : activeTab ? (
               <div className="surface-placeholder">
                 <h2>{activeTab.title}</h2>
                 <p>
@@ -123,7 +248,11 @@ export function AppShell({ settingsClient, sidebarContent, children }: AppShellP
         </main>
       </div>
 
-      <SettingsModal settingsClient={settingsClient} />
+      <SettingsModal
+        settingsClient={settingsClient}
+        vaultClient={vaultClient}
+        dialogClient={dialogClient}
+      />
       <ToastHost />
     </div>
   );

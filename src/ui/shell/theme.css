@@ -181,7 +181,7 @@
   flex-shrink: 0;
 }
 
-.tab-close-button {
+.dismiss-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -196,7 +196,7 @@
   flex-shrink: 0;
 }
 
-.tab-close-button:hover {
+.dismiss-button:hover {
   background-color: var(--bg-hover);
   color: var(--text-primary);
 }
@@ -438,4 +438,429 @@
 
 .toast-message {
   flex: 1;
+}
+
+/* Vault Onboarding, Sidebar Tree, Dialogs & Save Error Banner */
+
+.save-error-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background-color: var(--danger-soft);
+  border-bottom: 1px solid var(--danger);
+  color: var(--text-primary);
+  font-size: 0.84rem;
+}
+
+.save-error-banner-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.vault-onboarding {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.vault-onboarding-card {
+  width: 480px;
+  max-width: 100%;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.vault-onboarding-card h2 {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 600;
+}
+
+.vault-onboarding-subtitle {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.vault-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--warning);
+  background-color: var(--warning-soft);
+  color: var(--text-primary);
+  font-size: 0.84rem;
+}
+
+.vault-onboarding-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vault-action-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+.vault-action-card:hover:not(:disabled) {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+.vault-action-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vault-action-card-text strong {
+  font-size: 0.92rem;
+}
+
+.vault-action-card-text span {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.vault-create-form,
+.vault-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.vault-dialog {
+  width: 440px;
+  max-width: 100%;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow-modal);
+  overflow: hidden;
+}
+
+.vault-dialog-body {
+  padding: 18px;
+}
+
+.vault-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vault-field label {
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.vault-path-row {
+  display: flex;
+  gap: 8px;
+}
+
+.vault-input,
+.vault-inline-input {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font-size: 0.86rem;
+}
+
+.vault-inline-input {
+  padding: 4px 8px;
+  font-size: 0.84rem;
+}
+
+.vault-form-buttons,
+.vault-settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.vault-settings-actions {
+  justify-content: flex-start;
+}
+
+.vault-primary-button,
+.vault-secondary-button,
+.vault-danger-button,
+.vault-mini-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 6px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.vault-primary-button {
+  background-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.vault-secondary-button {
+  background-color: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.vault-danger-button {
+  background-color: var(--danger);
+  color: #ffffff;
+}
+
+.vault-mini-button {
+  padding: 4px 10px;
+  font-size: 0.78rem;
+  background-color: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.vault-inline-error {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--danger);
+}
+
+.vault-sidebar {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 8px;
+}
+
+.vault-search-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-app);
+}
+
+.vault-search-icon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.vault-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  outline: none;
+}
+
+.vault-toolbar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.vault-toolbar-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.vault-toolbar-button:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.vault-new-folder-form {
+  display: flex;
+  gap: 6px;
+}
+
+.vault-tree-container {
+  flex: 1;
+  min-height: 80px;
+  overflow-y: auto;
+  border-radius: 6px;
+  padding: 2px 0;
+}
+
+.vault-tree-container[data-drop-target="true"] {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+  background-color: var(--accent-soft);
+}
+
+.vault-empty-hint {
+  margin: 12px 4px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.vault-tree-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.vault-tree-node {
+  position: relative;
+}
+
+.vault-tree-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 6px;
+  padding-right: 4px;
+}
+
+.vault-tree-row:hover {
+  background-color: var(--bg-hover);
+}
+
+.vault-tree-row[data-selected="true"] {
+  background-color: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.vault-tree-row[data-drop-target="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background-color: var(--accent-soft);
+}
+
+.vault-tree-button {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 4px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 0.84rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vault-chevron,
+.vault-chevron-spacer {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.vault-tree-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vault-row-menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.vault-row-menu-button:hover {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.vault-rename-form {
+  flex: 1;
+  padding: 2px 4px;
+}
+
+.vault-context-menu {
+  position: absolute;
+  right: 4px;
+  top: 100%;
+  z-index: 40;
+  min-width: 148px;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-modal);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vault-context-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vault-context-item:hover {
+  background-color: var(--bg-hover);
+}
+
+.vault-context-danger {
+  color: var(--danger);
 }

@@ -1,28 +1,40 @@
-import { useEffect } from "react";
-import { Folder, Keyboard, Moon, Palette, Sun, X } from "lucide-react";
+import { type ComponentType, useEffect, useState } from "react";
+import { Folder, FolderOpen, Keyboard, Moon, Palette, Sun, X } from "lucide-react";
+import { type DialogClient } from "../../adapters/tauri/dialogClient";
 import { type SettingsClient } from "../../adapters/tauri/settingsClient";
+import { type VaultClient } from "../../adapters/tauri/vaultClient";
 import { type ThemeMode } from "../../domain/settings";
 import { type SettingsSection, useSettingsStore } from "../stores/settingsStore";
 import { useToastStore } from "../stores/toastStore";
+import { formatVaultError, useVaultStore } from "../stores/vaultStore";
 
 export interface SettingsModalProps {
   settingsClient: SettingsClient;
+  vaultClient: VaultClient;
+  dialogClient: DialogClient;
 }
 
-const NAV_ITEMS: ReadonlyArray<{ id: SettingsSection; label: string }> = [
-  { id: "appearance", label: "Appearance" },
-  { id: "vault", label: "Vault" },
-  { id: "shortcuts", label: "Shortcuts & Tablet" },
+const NAV_ITEMS: ReadonlyArray<{
+  id: SettingsSection;
+  label: string;
+  Icon: ComponentType<{ size?: number; "aria-hidden"?: boolean }>;
+}> = [
+  { id: "appearance", label: "Appearance", Icon: Palette },
+  { id: "vault", label: "Vault", Icon: Folder },
+  { id: "shortcuts", label: "Shortcuts & Tablet", Icon: Keyboard },
 ];
 
-export function SettingsModal({ settingsClient }: SettingsModalProps) {
+export function SettingsModal({ settingsClient, vaultClient, dialogClient }: SettingsModalProps) {
   const modalOpen = useSettingsStore((state) => state.modalOpen);
   const activeSection = useSettingsStore((state) => state.activeSection);
   const settings = useSettingsStore((state) => state.settings);
   const closeModal = useSettingsStore((state) => state.closeModal);
   const setActiveSection = useSettingsStore((state) => state.setActiveSection);
   const setTheme = useSettingsStore((state) => state.setTheme);
+  const openOrCreateVault = useVaultStore((state) => state.openOrCreateVault);
   const pushToast = useToastStore((state) => state.pushToast);
+
+  const [switchingVault, setSwitchingVault] = useState(false);
 
   useEffect(() => {
     if (!modalOpen) {
@@ -47,6 +59,23 @@ export function SettingsModal({ settingsClient }: SettingsModalProps) {
       await setTheme(nextTheme, settingsClient);
     } catch {
       pushToast("error", "Failed to save theme preference.");
+    }
+  };
+
+  const handleSwitchVault = async () => {
+    const selected = await dialogClient.pickDirectory("Switch Vault");
+    if (!selected) {
+      return;
+    }
+    setSwitchingVault(true);
+    try {
+      await openOrCreateVault(selected, false, vaultClient, settingsClient);
+      pushToast("info", `Switched Vault to ${selected}.`);
+      closeModal();
+    } catch (error) {
+      pushToast("error", formatVaultError(error, "Failed to switch Vault."));
+    } finally {
+      setSwitchingVault(false);
     }
   };
 
@@ -75,18 +104,16 @@ export function SettingsModal({ settingsClient }: SettingsModalProps) {
 
         <div className="settings-modal-body">
           <nav className="settings-nav" aria-label="Settings sections">
-            {NAV_ITEMS.map((item) => (
+            {NAV_ITEMS.map(({ id, label, Icon }) => (
               <button
-                key={item.id}
+                key={id}
                 type="button"
                 className="settings-nav-item"
-                aria-current={activeSection === item.id ? "page" : undefined}
-                onClick={() => setActiveSection(item.id)}
+                aria-current={activeSection === id ? "page" : undefined}
+                onClick={() => setActiveSection(id)}
               >
-                {item.id === "appearance" && <Palette size={15} aria-hidden="true" />}
-                {item.id === "vault" && <Folder size={15} aria-hidden="true" />}
-                {item.id === "shortcuts" && <Keyboard size={15} aria-hidden="true" />}
-                <span>{item.label}</span>
+                <Icon size={15} aria-hidden={true} />
+                <span>{label}</span>
               </button>
             ))}
           </nav>
@@ -127,8 +154,19 @@ export function SettingsModal({ settingsClient }: SettingsModalProps) {
                 <p className="settings-description">
                   {settings.activeVaultPath
                     ? `Active Vault: ${settings.activeVaultPath}`
-                    : "No Vault selected yet. Vault onboarding and switching arrive in M1."}
+                    : "No Vault selected yet."}
                 </p>
+                <div className="vault-settings-actions">
+                  <button
+                    type="button"
+                    className="vault-primary-button"
+                    disabled={switchingVault}
+                    onClick={() => void handleSwitchVault()}
+                  >
+                    <FolderOpen size={15} aria-hidden="true" />
+                    <span>{switchingVault ? "Switching..." : "Switch Vault..."}</span>
+                  </button>
+                </div>
               </div>
             )}
 

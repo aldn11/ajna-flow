@@ -32,6 +32,8 @@ export interface TabsState {
   cycleTab: (direction: 1 | -1) => void;
   setTabSaveStatus: (tabId: string, status: SaveStatus, errorMessage?: string) => void;
   renameTab: (tabId: string, title: string) => void;
+  updateTabDocumentPath: (tabId: string, documentPath: string) => void;
+  closeAllTabs: () => void;
   toggleSidebar: () => void;
   setSidebarOpen: (open: boolean) => void;
   reset: () => void;
@@ -138,6 +140,13 @@ export const useTabsStore = create<TabsState>((set) => ({
     set((state) => ({
       tabs: state.tabs.map((tab) => (tab.id === tabId ? { ...tab, title } : tab)),
     })),
+
+  updateTabDocumentPath: (tabId, documentPath) =>
+    set((state) => ({
+      tabs: state.tabs.map((tab) => (tab.id === tabId ? { ...tab, documentPath } : tab)),
+    })),
+
+  closeAllTabs: () => set({ tabs: [], activeTabId: null }),
 
   toggleSidebar: () => set((state) => ({ sidebarOpen: !state.sidebarOpen })),
 

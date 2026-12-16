@@ -39,28 +39,23 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 
   setTheme: async (theme, client) => {
-    const nextSettings: AppSettings = {
-      ...get().settings,
-      theme,
-    };
-    applyThemeToDocument(theme);
-    set({ settings: nextSettings, saving: true });
-    try {
-      await client.saveSettings(nextSettings);
-    } finally {
-      set({ saving: false });
-    }
+    await get().updateSettings({ theme }, client);
   },
 
   updateSettings: async (partial, client) => {
+    const previousSettings = get().settings;
     const nextSettings: AppSettings = {
-      ...get().settings,
+      ...previousSettings,
       ...partial,
     };
     applyThemeToDocument(nextSettings.theme);
     set({ settings: nextSettings, saving: true });
     try {
       await client.saveSettings(nextSettings);
+    } catch (error) {
+      applyThemeToDocument(previousSettings.theme);
+      set({ settings: previousSettings });
+      throw error;
     } finally {
       set({ saving: false });
     }

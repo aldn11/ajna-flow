@@ -16,7 +16,7 @@ export function ToastHost() {
           <span className="toast-message">{toast.message}</span>
           <button
             type="button"
-            className="tab-close-button"
+            className="dismiss-button"
             aria-label="Dismiss notification"
             onClick={() => dismissToast(toast.id)}
           >

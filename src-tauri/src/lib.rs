@@ -1,11 +1,13 @@
 pub mod commands;
 pub mod settings;
+pub mod vault;
 
 use chrono::Utc;
 use commands::AppState;
 use settings::{InMemorySettingsStore, JsonSettingsStore, SettingsStore};
 use std::sync::Arc;
 use uuid::Uuid;
+use vault::{expand_vault_path, FsVaultRepository, VaultRepository};
 
 pub const SCHEMA_VERSION: u32 = 1;
 
@@ -29,9 +31,24 @@ fn build_default_settings_store() -> Arc<dyn SettingsStore> {
     }
 }
 
+fn try_open_initial_vault(settings_store: &dyn SettingsStore) -> Option<Arc<dyn VaultRepository>> {
+    let settings = settings_store.load().ok()?;
+    let path = settings.active_vault_path?;
+    let expanded = expand_vault_path(&path).ok()?;
+    match FsVaultRepository::new(expanded) {
+        Ok(repo) => Some(Arc::new(repo)),
+        Err(error) => {
+            eprintln!("warning: saved vault path '{path}' could not be opened: {error}");
+            None
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app_state = AppState::new(build_default_settings_store());
+    let settings_store = build_default_settings_store();
+    let initial_vault = try_open_initial_vault(settings_store.as_ref());
+    let app_state = AppState::new(settings_store, initial_vault);
 
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -40,6 +57,19 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::load_settings,
             commands::save_settings,
+            commands::vault::vault_open,
+            commands::vault::vault_list_tree,
+            commands::vault::vault_create_folder,
+            commands::vault::vault_create_document,
+            commands::vault::vault_rename_entry,
+            commands::vault::vault_move_entry,
+            commands::vault::vault_delete_entry,
+            commands::vault::vault_load_document,
+            commands::vault::vault_save_document,
+            commands::vault::vault_import_asset,
+            commands::vault::vault_resolve_asset_path,
+            commands::vault::vault_load_pdf_annotations,
+            commands::vault::vault_save_pdf_annotations,
         ])
         .run(tauri::generate_context!());
 

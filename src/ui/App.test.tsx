@@ -4,11 +4,13 @@ import { InMemorySettingsClient } from "../adapters/tauri/settingsClient";
 import { App } from "./App";
 import { useSettingsStore } from "./stores/settingsStore";
 import { useTabsStore } from "./stores/tabsStore";
+import { useVaultStore } from "./stores/vaultStore";
 
 describe("App bootstrap", () => {
   beforeEach(() => {
     useSettingsStore.getState().reset();
     useTabsStore.getState().reset();
+    useVaultStore.getState().reset();
   });
 
   it("renders the Ajna-Flow desktop shell", async () => {

@@ -1,16 +1,9 @@
-export const SCHEMA_VERSION = 1 as const;
-
-export type DocumentKind = "canvas" | "notebook";
-
-export interface EntityMetadata {
-  id: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export function bundleExtensionForKind(kind: DocumentKind): ".ajna-canvas" | ".ajna-notebook" {
-  return kind === "canvas" ? ".ajna-canvas" : ".ajna-notebook";
-}
+export {
+  SCHEMA_VERSION,
+  bundleExtensionForKind,
+  type DocumentKind,
+  type EntityMetadata,
+} from "./common";
 
 export {
   DEFAULT_COLOR_SWATCHES,
@@ -24,3 +17,36 @@ export {
   type TabletDeviceBindings,
   type ThemeMode,
 } from "./settings";
+
+export {
+  DEFAULT_NOTEBOOK_COVER,
+  DEFAULT_PAPER_TEMPLATE,
+  bundleDirName,
+  collectFolderRelPaths,
+  createEmptyCanvasDocument,
+  createEmptyNotebookDocument,
+  createEmptyPdfAnnotationOverlay,
+  filterVaultTree,
+  isVaultErrorPayload,
+  type AssetDescriptor,
+  type AssetImportSource,
+  type CanvasDocument,
+  type CanvasViewport,
+  type CreateDocumentRequest,
+  type DocumentPayload,
+  type ImportAssetRequest,
+  type NotebookCover,
+  type NotebookDocument,
+  type PageOrientation,
+  type PageSize,
+  type PaperColor,
+  type PaperPattern,
+  type PaperTemplate,
+  type PdfAnnotationOverlay,
+  type PdfPageAnnotations,
+  type VaultDocumentEntry,
+  type VaultErrorCode,
+  type VaultErrorPayload,
+  type VaultFolderEntry,
+  type VaultTreeEntry,
+} from "./vault";

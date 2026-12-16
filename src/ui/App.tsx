@@ -1,13 +1,28 @@
 import { useMemo } from "react";
+import { type DialogClient, createDefaultDialogClient } from "../adapters/tauri/dialogClient";
 import { type SettingsClient, createDefaultSettingsClient } from "../adapters/tauri/settingsClient";
+import { type VaultClient, createDefaultVaultClient } from "../adapters/tauri/vaultClient";
 import { AppShell } from "./shell/AppShell";
 
 export interface AppProps {
   settingsClient?: SettingsClient;
+  vaultClient?: VaultClient;
+  dialogClient?: DialogClient;
 }
 
-export function App({ settingsClient }: AppProps = {}) {
-  const client = useMemo(() => settingsClient ?? createDefaultSettingsClient(), [settingsClient]);
+export function App({ settingsClient, vaultClient, dialogClient }: AppProps = {}) {
+  const resolvedSettings = useMemo(
+    () => settingsClient ?? createDefaultSettingsClient(),
+    [settingsClient],
+  );
+  const resolvedVault = useMemo(() => vaultClient ?? createDefaultVaultClient(), [vaultClient]);
+  const resolvedDialog = useMemo(() => dialogClient ?? createDefaultDialogClient(), [dialogClient]);
 
-  return <AppShell settingsClient={client} />;
+  return (
+    <AppShell
+      settingsClient={resolvedSettings}
+      vaultClient={resolvedVault}
+      dialogClient={resolvedDialog}
+    />
+  );
 }

@@ -5,6 +5,7 @@ import { InMemorySettingsClient } from "../../adapters/tauri/settingsClient";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useTabsStore } from "../stores/tabsStore";
 import { useToastStore } from "../stores/toastStore";
+import { useVaultStore } from "../stores/vaultStore";
 import { AppShell } from "./AppShell";
 
 describe("AppShell layout, sidebar, and multi-tab bar", () => {
@@ -12,6 +13,7 @@ describe("AppShell layout, sidebar, and multi-tab bar", () => {
     useSettingsStore.getState().reset();
     useTabsStore.getState().reset();
     useToastStore.getState().clearToasts();
+    useVaultStore.getState().reset();
   });
 
   it("toggles left sidebar via header button and Ctrl+B", async () => {
@@ -80,5 +82,51 @@ describe("AppShell layout, sidebar, and multi-tab bar", () => {
     const calculusTab = screen.getByRole("tab", { name: /^Calculus/i });
     fireEvent.mouseDown(calculusTab, { button: 1 });
     expect(screen.queryByRole("tab", { name: /^Calculus/i })).not.toBeInTheDocument();
+  });
+
+  it("suppresses global shell shortcuts while SettingsModal is open", async () => {
+    const user = userEvent.setup();
+    const client = new InMemorySettingsClient();
+    const tabsStore = useTabsStore.getState();
+
+    tabsStore.openTab({
+      id: "physics",
+      kind: "canvas",
+      title: "Physics",
+      documentPath: "Physics.ajna-canvas",
+    });
+    tabsStore.openTab({
+      id: "calculus",
+      kind: "notebook",
+      title: "Calculus",
+      documentPath: "Calculus.ajna-notebook",
+    });
+
+    render(<AppShell settingsClient={client} />);
+
+    await waitFor(() => {
+      expect(useSettingsStore.getState().hydrated).toBe(true);
+    });
+
+    await user.click(screen.getByRole("button", { name: "Open Settings" }));
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "Tab", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "w", ctrlKey: true });
+
+    expect(screen.getByRole("complementary", { name: "Vault Explorer" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Calculus/i })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("tab", { name: /^Physics/i })).toBeInTheDocument();
+
+    // Closing SettingsModal restores global shell shortcuts
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    expect(screen.queryByRole("complementary", { name: "Vault Explorer" })).not.toBeInTheDocument();
   });
 });

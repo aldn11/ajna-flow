@@ -146,12 +146,12 @@ impl SettingsStore for JsonSettingsStore {
             return Ok(AppSettings::default());
         }
 
-        let content = fs::read_to_string(&self.path).map_err(|source| SettingsError::ReadFile {
+        let bytes = fs::read(&self.path).map_err(|source| SettingsError::ReadFile {
             path: self.path.display().to_string(),
             source,
         })?;
 
-        match serde_json::from_str::<AppSettings>(&content) {
+        match serde_json::from_slice::<AppSettings>(&bytes) {
             Ok(settings) => Ok(settings),
             Err(error) => {
                 eprintln!(
@@ -284,6 +284,17 @@ mod tests {
         let dir = TempDir::new().expect("tempdir");
         let path = dir.path().join("settings.json");
         fs::write(&path, "{ invalid json :::").expect("write corrupt file");
+
+        let store = JsonSettingsStore::new(path);
+        let loaded = store.load().expect("graceful fallback");
+        assert_eq!(loaded, AppSettings::default());
+    }
+
+    #[test]
+    fn non_utf8_corrupt_file_falls_back_gracefully_to_defaults() {
+        let dir = TempDir::new().expect("tempdir");
+        let path = dir.path().join("settings.json");
+        fs::write(&path, [0xff_u8, 0xfe, 0x00, 0x80]).expect("write invalid utf-8 bytes");
 
         let store = JsonSettingsStore::new(path);
         let loaded = store.load().expect("graceful fallback");

@@ -2,6 +2,10 @@ import type { MouseEvent } from "react";
 import { AlertCircle, BookOpen, FileText, Map, X } from "lucide-react";
 import { type DocumentTab, type TabKind, useTabsStore } from "../stores/tabsStore";
 
+export interface TabBarProps {
+  onCloseTab?: (tabId: string) => void;
+}
+
 function TabIcon({ kind }: { kind: TabKind }) {
   switch (kind) {
     case "canvas":
@@ -13,16 +17,24 @@ function TabIcon({ kind }: { kind: TabKind }) {
   }
 }
 
-export function TabBar() {
+export function TabBar({ onCloseTab }: TabBarProps = {}) {
   const tabs = useTabsStore((state) => state.tabs);
   const activeTabId = useTabsStore((state) => state.activeTabId);
   const setActiveTab = useTabsStore((state) => state.setActiveTab);
   const closeTab = useTabsStore((state) => state.closeTab);
 
+  const handleClose = (tabId: string) => {
+    if (onCloseTab) {
+      onCloseTab(tabId);
+    } else {
+      closeTab(tabId);
+    }
+  };
+
   const handleMouseDown = (event: MouseEvent<HTMLDivElement>, tabId: string) => {
     if (event.button === 1) {
       event.preventDefault();
-      closeTab(tabId);
+      handleClose(tabId);
     }
   };
 
@@ -79,11 +91,11 @@ export function TabBar() {
             )}
             <button
               type="button"
-              className="tab-close-button"
+              className="dismiss-button"
               aria-label={`Close ${tab.title}`}
               onClick={(event) => {
                 event.stopPropagation();
-                closeTab(tab.id);
+                handleClose(tab.id);
               }}
             >
               <X size={13} aria-hidden="true" />

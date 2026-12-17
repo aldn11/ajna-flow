@@ -12,6 +12,7 @@ import { useAudioPlayerStore } from "../../audio";
 import { useCanvasHistoryStore } from "./canvasHistoryStore";
 import { useCanvasViewportStore } from "./canvasViewportStore";
 import { useInkHistoryStore } from "./inkHistoryStore";
+import { useNotebookHistoryStore } from "./notebookHistoryStore";
 import { useSettingsStore } from "./settingsStore";
 import { useTabsStore } from "./tabsStore";
 
@@ -250,6 +251,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     useAudioPlayerStore.getState().stop();
     useCanvasViewportStore.getState().reset();
     useCanvasHistoryStore.getState().reset();
+    useNotebookHistoryStore.getState().reset();
     useInkHistoryStore.getState().reset();
     useTabsStore.getState().closeAllTabs();
     set({
@@ -390,6 +392,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     for (const docId of removedDocIds) {
       clearTimer(docId);
       useCanvasViewportStore.getState().clearDocument(docId);
+      useNotebookHistoryStore.getState().clearDocument(docId);
       tabsStore.closeTab(docId);
     }
   },
@@ -591,6 +594,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     useTabsStore.getState().closeTab(tabId);
     useInkHistoryStore.getState().clearDocument(tabId);
     useCanvasHistoryStore.getState().clearDocument(tabId);
+    useNotebookHistoryStore.getState().clearDocument(tabId);
     useCanvasViewportStore.getState().clearDocument(tabId);
     set((state) => {
       if (!(tabId in state.openDocuments)) {
@@ -610,6 +614,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     useAudioPlayerStore.getState().reset();
     useInkHistoryStore.getState().reset();
     useCanvasHistoryStore.getState().reset();
+    useNotebookHistoryStore.getState().reset();
     useCanvasViewportStore.getState().reset();
     set({
       status: "idle",

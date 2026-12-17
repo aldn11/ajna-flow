@@ -7,6 +7,7 @@ import {
   type CanvasViewport,
   type Connector,
   DEFAULT_CANVAS_VIEWPORT,
+  type PdfCard,
   type Stroke,
   canRedo,
   canUndo,
@@ -24,6 +25,7 @@ import {
 import { useCanvasViewportStore } from "../stores/canvasViewportStore";
 import { buildActiveToolConfig, useInkToolStore } from "../stores/inkToolStore";
 import { useSettingsStore } from "../stores/settingsStore";
+import { useTabsStore } from "../stores/tabsStore";
 import { useVaultStore } from "../stores/vaultStore";
 
 const VIEWPORT_SYNC_DEBOUNCE_MS = 350;
@@ -279,6 +281,30 @@ export function CanvasDocumentHost({
     setActiveTool("select");
   }, [setActiveTool]);
 
+  const handleOpenPinnedPdf = useCallback(
+    (card: PdfCard) => {
+      const record = useVaultStore.getState().openDocuments[documentId];
+      const relPath = record?.bundleRelPath ?? "";
+      const parentTitle = record?.payload.title ?? "Canvas";
+      if (!relPath) return;
+      useTabsStore.getState().openTab({
+        id: `pinned-pdf:${documentId}:${card.assetId}`,
+        kind: "pinned-pdf",
+        title: card.originalName,
+        documentPath: relPath,
+        parentCanvasTitle: parentTitle,
+        pinnedPdf: {
+          bundleRelPath: relPath,
+          assetId: card.assetId,
+          assetRelPath: card.assetRelPath,
+          ...(card.pageCount !== undefined ? { pageCount: card.pageCount } : {}),
+        },
+        saveStatus: "saved",
+      });
+    },
+    [documentId],
+  );
+
   useEffect(() => {
     if (modalOpen) return;
 
@@ -337,6 +363,7 @@ export function CanvasDocumentHost({
         onCommitLassoTransform={handleReplaceStrokes}
         onDeleteSelectedStrokes={handleDeleteSelectedStrokes}
         onRequestSelectTool={handleRequestSelectTool}
+        onOpenPinnedPdf={handleOpenPinnedPdf}
       />
     </div>
   );

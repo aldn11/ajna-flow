@@ -1,9 +1,10 @@
-import { type DragEvent, type FormEvent, useEffect, useMemo, useState } from "react";
+import { type ChangeEvent, type DragEvent, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
   ChevronDown,
   ChevronRight,
   FilePlus,
+  FileUp,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -16,11 +17,19 @@ import {
 } from "lucide-react";
 import { type VaultClient } from "../../adapters/tauri/vaultClient";
 import {
+  DEFAULT_NOTEBOOK_COVER,
+  DEFAULT_PAPER_TEMPLATE,
+  type NotebookCover,
   type VaultDocumentEntry,
   type VaultTreeEntry,
   collectFolderRelPaths,
+  createPdfNotebookPages,
   filterVaultTree,
+  getCoverPresetById,
 } from "../../domain";
+import { useAssetUrl } from "../../renderer/canvas/useAssetUrl";
+import { inspectPdfBytes } from "../../renderer/pdf/pdfEngine";
+import { CreateNotebookDialog } from "../notebook/CreateNotebookDialog";
 import { useTabsStore } from "../stores/tabsStore";
 import { useToastStore } from "../stores/toastStore";
 import { formatVaultError, useVaultStore } from "../stores/vaultStore";
@@ -36,6 +45,39 @@ interface PendingDelete {
   entry: VaultTreeEntry;
 }
 
+function NotebookCoverPreview({
+  bundleRelPath,
+  cover,
+  vaultClient,
+}: {
+  bundleRelPath: string;
+  cover?: NotebookCover;
+  vaultClient: VaultClient;
+}) {
+  const imageAssetPath =
+    cover && cover.kind === "image" && cover.assetRelPath ? cover.assetRelPath : "";
+  const { srcUrl } = useAssetUrl(vaultClient, bundleRelPath, imageAssetPath);
+
+  if (cover?.kind === "image" && imageAssetPath && srcUrl) {
+    return (
+      <span className="vault-notebook-cover-preview" aria-hidden="true">
+        <img src={srcUrl} alt="" />
+      </span>
+    );
+  }
+
+  const preset = getCoverPresetById(cover?.kind === "preset" ? cover.presetId : "slate-minimal");
+  return (
+    <span
+      className="vault-notebook-cover-preview"
+      aria-hidden="true"
+      style={{
+        background: `linear-gradient(135deg, ${preset.primaryColor} 0%, ${preset.accentColor} 100%)`,
+      }}
+    />
+  );
+}
+
 export function VaultSidebar({ vaultClient }: VaultSidebarProps) {
   const tree = useVaultStore((state) => state.tree);
   const searchQuery = useVaultStore((state) => state.searchQuery);
@@ -47,11 +89,15 @@ export function VaultSidebar({ vaultClient }: VaultSidebarProps) {
   const moveEntry = useVaultStore((state) => state.moveEntry);
   const deleteEntry = useVaultStore((state) => state.deleteEntry);
   const openDocument = useVaultStore((state) => state.openDocument);
+  const refreshTree = useVaultStore((state) => state.refreshTree);
   const activeTabId = useTabsStore((state) => state.activeTabId);
   const pushToast = useToastStore((state) => state.pushToast);
 
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => new Set());
   const [newDocDialogTarget, setNewDocDialogTarget] = useState<string | null>(null);
+  const [newNotebookDialogTarget, setNewNotebookDialogTarget] = useState<string | null>(null);
+  const pdfImportInputRef = useRef<HTMLInputElement | null>(null);
+  const pdfImportTargetRef = useRef<string>("");
   const [creatingFolderParent, setCreatingFolderParent] = useState<string | null>(null);
   const [newFolderName, setNewFolderName] = useState("");
   const [renamingRelPath, setRenamingRelPath] = useState<string | null>(null);
@@ -168,6 +214,62 @@ export function VaultSidebar({ vaultClient }: VaultSidebarProps) {
       await openDocument(entry, vaultClient);
     } catch (error) {
       pushToast("error", formatVaultError(error, `Failed to open "${entry.name}".`));
+    }
+  };
+
+  const triggerImportPdfAsNotebook = (parentRelPath: string) => {
+    pdfImportTargetRef.current = parentRelPath;
+    pdfImportInputRef.current?.click();
+  };
+
+  const handleImportPdfFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) {
+      return;
+    }
+
+    const parentRelPath = pdfImportTargetRef.current;
+    const baseName = file.name.replace(/\.pdf$/i, "").trim() || "Imported PDF";
+
+    try {
+      const buffer = typeof file.arrayBuffer === "function" ? await file.arrayBuffer() : new ArrayBuffer(0);
+      const uint8 = new Uint8Array(buffer);
+      const pageSpecs = await inspectPdfBytes(uint8);
+
+      const created = await vaultClient.createDocument({
+        parentRelPath,
+        name: baseName,
+        kind: "notebook",
+        cover: DEFAULT_NOTEBOOK_COVER,
+        defaultTemplate: DEFAULT_PAPER_TEMPLATE,
+      });
+
+      if (created.kind !== "document") {
+        throw new Error("Expected created Notebook entry.");
+      }
+
+      const asset = await vaultClient.importAsset(created.relPath, {
+        originalName: file.name || `${baseName}.pdf`,
+        mimeType: "application/pdf",
+        source: { kind: "bytes", data: Array.from(uint8) },
+      });
+
+      const loaded = await vaultClient.loadDocument(created.relPath);
+      if (loaded.kind === "notebook") {
+        const pdfPages = createPdfNotebookPages(asset.id, asset.relativePath, pageSpecs);
+        await vaultClient.saveDocument(created.relPath, {
+          ...loaded,
+          pages: pdfPages,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+
+      await refreshTree(vaultClient);
+      await openDocument(created, vaultClient);
+      pushToast("info", `Imported "${baseName}" (${pageSpecs.length} pages).`);
+    } catch (error) {
+      pushToast("error", formatVaultError(error, `Failed to import PDF "${file.name}".`));
     }
   };
 
@@ -312,7 +414,11 @@ export function VaultSidebar({ vaultClient }: VaultSidebarProps) {
                 ) : (
                   <>
                     <span className="vault-chevron-spacer" aria-hidden="true" />
-                    <BookOpen size={15} aria-hidden="true" />
+                    <NotebookCoverPreview
+                      bundleRelPath={entry.relPath}
+                      {...(entry.cover !== undefined ? { cover: entry.cover } : {})}
+                      vaultClient={vaultClient}
+                    />
                   </>
                 )}
                 <span className="vault-tree-label">{entry.name}</span>
@@ -361,6 +467,30 @@ export function VaultSidebar({ vaultClient }: VaultSidebarProps) {
                   >
                     <FilePlus size={14} aria-hidden="true" />
                     <span>New Document</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="vault-context-item"
+                    onClick={() => {
+                      setMenuEntryRelPath(null);
+                      setNewNotebookDialogTarget(entry.relPath);
+                    }}
+                  >
+                    <BookOpen size={14} aria-hidden="true" />
+                    <span>New Notebook</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="vault-context-item"
+                    onClick={() => {
+                      setMenuEntryRelPath(null);
+                      triggerImportPdfAsNotebook(entry.relPath);
+                    }}
+                  >
+                    <FileUp size={14} aria-hidden="true" />
+                    <span>Import PDF as Notebook</span>
                   </button>
                 </>
               )}
@@ -439,7 +569,32 @@ export function VaultSidebar({ vaultClient }: VaultSidebarProps) {
           <FilePlus size={14} aria-hidden="true" />
           <span>New Document</span>
         </button>
+        <button
+          type="button"
+          className="vault-toolbar-button"
+          onClick={() => setNewNotebookDialogTarget(selectedFolderRelPath)}
+        >
+          <BookOpen size={14} aria-hidden="true" />
+          <span>New Notebook</span>
+        </button>
+        <button
+          type="button"
+          className="vault-toolbar-button"
+          onClick={() => triggerImportPdfAsNotebook(selectedFolderRelPath)}
+        >
+          <FileUp size={14} aria-hidden="true" />
+          <span>Import PDF as Notebook</span>
+        </button>
       </div>
+
+      <input
+        ref={pdfImportInputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        aria-label="Import PDF as Notebook file"
+        className="visually-hidden"
+        onChange={(event) => void handleImportPdfFileChange(event)}
+      />
 
       {creatingFolderParent !== null && (
         <form
@@ -509,6 +664,17 @@ export function VaultSidebar({ vaultClient }: VaultSidebarProps) {
         targetFolderRelPath={newDocDialogTarget ?? ""}
         vaultClient={vaultClient}
         onClose={() => setNewDocDialogTarget(null)}
+        onRequestCreateNotebook={(target) => {
+          setNewDocDialogTarget(null);
+          setNewNotebookDialogTarget(target);
+        }}
+      />
+
+      <CreateNotebookDialog
+        open={newNotebookDialogTarget !== null}
+        targetFolderRelPath={newNotebookDialogTarget ?? ""}
+        vaultClient={vaultClient}
+        onClose={() => setNewNotebookDialogTarget(null)}
       />
 
       {pendingDelete && (

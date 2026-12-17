@@ -9,6 +9,7 @@ export interface NewDocumentDialogProps {
   targetFolderRelPath: string;
   vaultClient: VaultClient;
   onClose: () => void;
+  onRequestCreateNotebook?: (targetFolderRelPath: string) => void;
 }
 
 export function NewDocumentDialog({
@@ -16,6 +17,7 @@ export function NewDocumentDialog({
   targetFolderRelPath,
   vaultClient,
   onClose,
+  onRequestCreateNotebook,
 }: NewDocumentDialogProps) {
   const createDocument = useVaultStore((state) => state.createDocument);
   const [kind, setKind] = useState<DocumentKind>("canvas");
@@ -114,7 +116,13 @@ export function NewDocumentDialog({
               type="button"
               className="theme-card"
               aria-pressed={kind === "notebook"}
-              onClick={() => setKind("notebook")}
+              onClick={() => {
+                if (onRequestCreateNotebook) {
+                  onRequestCreateNotebook(targetFolderRelPath);
+                } else {
+                  setKind("notebook");
+                }
+              }}
             >
               <BookOpen size={18} aria-hidden="true" />
               <span>Notebook</span>

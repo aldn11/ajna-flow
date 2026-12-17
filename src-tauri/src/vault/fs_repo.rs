@@ -2,8 +2,8 @@ use super::{
     is_same_or_descendant, join_rel_path, parse_rel_path, sanitize_asset_filename,
     sort_tree_entries, validate_asset_id, validate_entry_name, validate_schema_version,
     AssetDescriptor, AssetImportSource, CreateDocumentRequest, DocumentKind, DocumentPayload,
-    ImportAssetRequest, PdfAnnotationOverlay, VaultError, VaultRepository, VaultTreeEntry,
-    ANNOTATIONS_SUFFIX, ASSETS_DIR_NAME, DOCUMENT_FILE_NAME,
+    ImportAssetRequest, NotebookCover, PdfAnnotationOverlay, VaultError, VaultRepository,
+    VaultTreeEntry, ANNOTATIONS_SUFFIX, ASSETS_DIR_NAME, DOCUMENT_FILE_NAME,
 };
 use crate::{new_entity_id, now_utc_iso};
 use serde::{Deserialize, Serialize};
@@ -18,6 +18,8 @@ struct DocumentHeader {
     id: String,
     created_at: String,
     updated_at: String,
+    #[serde(default)]
+    cover: Option<NotebookCover>,
 }
 
 #[derive(Debug, Clone)]
@@ -213,14 +215,23 @@ impl FsVaultRepository {
             .ok()
             .and_then(|bytes| serde_json::from_slice::<DocumentHeader>(&bytes).ok());
 
-        let (id, created_at, updated_at) = match header {
-            Some(header) => (header.id, header.created_at, header.updated_at),
+        let (id, created_at, updated_at, cover) = match header {
+            Some(header) => (
+                header.id,
+                header.created_at,
+                header.updated_at,
+                if document_kind == DocumentKind::Notebook {
+                    header.cover
+                } else {
+                    None
+                },
+            ),
             None => {
                 eprintln!(
                     "warning: missing or unreadable document metadata at '{}'",
                     doc_json_path.display()
                 );
-                (rel_path.clone(), String::new(), String::new())
+                (rel_path.clone(), String::new(), String::new(), None)
             }
         };
 
@@ -231,6 +242,7 @@ impl FsVaultRepository {
             document_kind,
             created_at,
             updated_at,
+            cover,
         }
     }
 
@@ -466,6 +478,7 @@ impl VaultRepository for FsVaultRepository {
             document_kind: req.kind,
             created_at: payload.created_at().to_string(),
             updated_at: payload.updated_at().to_string(),
+            cover: payload.notebook_cover(),
         })
     }
 
@@ -1208,6 +1221,21 @@ mod tests {
             .load_pdf_annotations(doc.rel_path(), &pdf.id)
             .expect("reload annotations");
         assert_eq!(reloaded, updated);
+
+        // Verify original .pdf bytes remain completely unchanged and no .tmp files linger
+        let pdf_abs_path = repo
+            .resolve_asset_path(doc.rel_path(), &pdf.relative_path)
+            .expect("resolve pdf path");
+        let after_bytes = fs::read(&pdf_abs_path).expect("read original pdf bytes");
+        assert_eq!(after_bytes, b"%PDF-1.4".to_vec());
+        let assets_dir = pdf_abs_path.parent().expect("assets parent dir");
+        for entry in fs::read_dir(assets_dir).expect("read assets dir") {
+            let name = entry.expect("dir entry").file_name();
+            assert!(
+                !name.to_string_lossy().contains(".tmp"),
+                "no temp file should remain after atomic save"
+            );
+        }
     }
 
     #[test]

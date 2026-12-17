@@ -168,11 +168,12 @@ describe("T004 Vault Onboarding, Sidebar Tree, Search, Drag-and-Drop & Auto-Save
       ).toBe(true);
     });
 
-    // Create a new Notebook via NewDocumentDialog
+    // Create a new Notebook via NewDocumentDialog -> delegates to CreateNotebookDialog
     await user.click(screen.getByRole("button", { name: "New Document" }));
     expect(screen.getByRole("dialog", { name: "New Document" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Notebook" }));
-    await user.type(screen.getByLabelText("Document Name"), "Chemistry{Enter}");
+    expect(screen.getByRole("dialog", { name: "New Notebook" })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Notebook Title"), "Chemistry{Enter}");
 
     await waitFor(() => {
       expect(screen.getByRole("tab", { name: /^Chemistry/i })).toBeInTheDocument();

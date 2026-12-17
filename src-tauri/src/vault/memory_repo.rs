@@ -146,6 +146,7 @@ impl InMemoryVaultRepository {
                 document_kind: bundle.kind,
                 created_at: bundle.payload.created_at().to_string(),
                 updated_at: bundle.payload.updated_at().to_string(),
+                cover: bundle.payload.notebook_cover(),
             });
         }
 
@@ -243,6 +244,7 @@ impl VaultRepository for InMemoryVaultRepository {
             document_kind: req.kind,
             created_at: payload.created_at().to_string(),
             updated_at: payload.updated_at().to_string(),
+            cover: payload.notebook_cover(),
         };
 
         guard.bundles.insert(
@@ -290,6 +292,7 @@ impl VaultRepository for InMemoryVaultRepository {
                     document_kind: kind,
                     created_at: moved.payload.created_at().to_string(),
                     updated_at: moved.payload.updated_at().to_string(),
+                    cover: moved.payload.notebook_cover(),
                 };
                 guard.bundles.insert(new_rel, moved);
                 return Ok(entry);
@@ -370,6 +373,7 @@ impl VaultRepository for InMemoryVaultRepository {
                 document_kind: bundle.kind,
                 created_at: bundle.payload.created_at().to_string(),
                 updated_at: bundle.payload.updated_at().to_string(),
+                cover: bundle.payload.notebook_cover(),
             })
         } else {
             let children = Self::build_folder_children(&guard, &new_rel);

@@ -51,6 +51,7 @@ import { type SurfaceTone } from "../ink/strokeRenderer";
 import { ConnectorLayer, type DraftConnectorState } from "./ConnectorLayer";
 import { AudioCardView } from "./cards/AudioCard";
 import { ImageCardView } from "./cards/ImageCard";
+import { PdfPinCardView } from "./cards/PdfPinCard";
 import { TextCardView } from "./cards/TextCard";
 import { useClipboardIngest } from "./useClipboardIngest";
 
@@ -79,6 +80,7 @@ export interface CanvasViewProps {
   onCommitLassoTransform: (nextStrokes: Stroke[]) => void;
   onDeleteSelectedStrokes: (selectedIds: string[]) => void;
   onRequestSelectTool?: () => void;
+  onOpenPinnedPdf?: (card: Extract<CanvasCard, { kind: "pdf" }>) => void;
 }
 
 type PointerGesture =
@@ -222,6 +224,7 @@ export function CanvasView({
   onCommitLassoTransform,
   onDeleteSelectedStrokes,
   onRequestSelectTool,
+  onOpenPinnedPdf,
 }: CanvasViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const gridCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1065,6 +1068,28 @@ export function CanvasView({
                 onDetachStrokes={handleDetachCardStrokes}
                 onContextMenu={handleOpenCardContextMenu}
                 onDelete={handleDeleteCard}
+              />
+            );
+          }
+
+          if (card.kind === "pdf") {
+            return (
+              <PdfPinCardView
+                key={card.id}
+                card={card}
+                bundleRelPath={bundleRelPath}
+                vaultClient={vaultClient}
+                selected={selectedCardId === card.id}
+                interactive={cardsInteractive}
+                anchoredStrokeCount={anchoredCount}
+                onSelect={handleSelectCard}
+                onDragStart={handleCardDragStart}
+                onResizeStart={handleCardResizeStart}
+                onPortDragStart={handlePortDragStart}
+                onDetachStrokes={handleDetachCardStrokes}
+                onContextMenu={handleOpenCardContextMenu}
+                onDelete={handleDeleteCard}
+                onOpenPinnedPdf={(pdfCard) => onOpenPinnedPdf?.(pdfCard)}
               />
             );
           }

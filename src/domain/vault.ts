@@ -7,6 +7,7 @@ import {
 import type { CanvasCard } from "./canvas/cards";
 import type { Connector } from "./canvas/connectors";
 import type { Stroke } from "./ink-engine/types";
+import type { Page } from "./notebook/pages";
 
 export type VaultErrorCode =
   | "NO_ACTIVE_VAULT"
@@ -43,6 +44,7 @@ export interface VaultDocumentEntry {
   documentKind: DocumentKind;
   createdAt: string;
   updatedAt: string;
+  cover?: NotebookCover;
 }
 
 export type VaultTreeEntry = VaultFolderEntry | VaultDocumentEntry;
@@ -54,7 +56,8 @@ export interface CanvasViewport {
 }
 
 export type NotebookCover =
-  { kind: "preset"; presetId: string } | { kind: "image"; assetId: string };
+  | { kind: "preset"; presetId: string }
+  | { kind: "image"; assetId: string; assetRelPath?: string };
 
 export type PaperPattern = "blank" | "lined" | "grid" | "dotted";
 export type PageSize = "a4" | "letter";
@@ -84,7 +87,7 @@ export interface NotebookDocument extends EntityMetadata {
   title: string;
   cover: NotebookCover;
   defaultTemplate: PaperTemplate;
-  pages: Record<string, unknown>[];
+  pages: Page[];
 }
 
 export type DocumentPayload = CanvasDocument | NotebookDocument;

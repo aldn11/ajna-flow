@@ -4,8 +4,10 @@ import { AlertCircle, PanelLeft, Settings, X } from "lucide-react";
 import { type DialogClient, createDefaultDialogClient } from "../../adapters/tauri/dialogClient";
 import { type SettingsClient, isTauriRuntime } from "../../adapters/tauri/settingsClient";
 import { type VaultClient, createDefaultVaultClient } from "../../adapters/tauri/vaultClient";
+import { PinnedPdfView } from "../../renderer/pdf/PinnedPdfView";
 import { CanvasDocumentHost } from "../canvas/CanvasDocumentHost";
 import { InkDocumentHost } from "../ink/InkDocumentHost";
+import { NotebookDocumentHost } from "../notebook/NotebookDocumentHost";
 import { useInkToolStore } from "../stores/inkToolStore";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useTabsStore } from "../stores/tabsStore";
@@ -251,6 +253,24 @@ export function AppShell({
               activeTab.kind === "canvas" ? (
                 <CanvasDocumentHost
                   documentId={activeTab.id}
+                  vaultClient={vaultClient}
+                  settingsClient={settingsClient}
+                />
+              ) : activeTab.kind === "notebook" ? (
+                <NotebookDocumentHost
+                  documentId={activeTab.id}
+                  vaultClient={vaultClient}
+                  settingsClient={settingsClient}
+                />
+              ) : activeTab.kind === "pinned-pdf" && activeTab.pinnedPdf ? (
+                <PinnedPdfView
+                  tabId={activeTab.id}
+                  bundleRelPath={activeTab.pinnedPdf.bundleRelPath}
+                  assetId={activeTab.pinnedPdf.assetId}
+                  assetRelPath={activeTab.pinnedPdf.assetRelPath}
+                  {...(activeTab.pinnedPdf.pageCount !== undefined
+                    ? { pageCountHint: activeTab.pinnedPdf.pageCount }
+                    : {})}
                   vaultClient={vaultClient}
                   settingsClient={settingsClient}
                 />

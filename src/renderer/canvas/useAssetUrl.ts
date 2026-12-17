@@ -20,6 +20,11 @@ export function useAssetUrl(
   const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
+    if (!bundleRelPath || !assetRelPath) {
+      setSrcUrl(null);
+      setLoadError(false);
+      return;
+    }
     let cancelled = false;
     setLoadError(false);
 

@@ -272,6 +272,7 @@ export class InMemoryVaultClient implements VaultClient {
         documentKind: bundle.kind,
         createdAt: bundle.payload.createdAt,
         updatedAt: bundle.payload.updatedAt,
+        ...(bundle.payload.kind === "notebook" ? { cover: structuredClone(bundle.payload.cover) } : {}),
       };
       entries.push(docEntry);
     }
@@ -363,6 +364,7 @@ export class InMemoryVaultClient implements VaultClient {
       documentKind: request.kind,
       createdAt: now,
       updatedAt: now,
+      ...(payload.kind === "notebook" ? { cover: structuredClone(payload.cover) } : {}),
     };
   }
 
@@ -396,6 +398,7 @@ export class InMemoryVaultClient implements VaultClient {
         documentKind: bundle.kind,
         createdAt: bundle.payload.createdAt,
         updatedAt: bundle.payload.updatedAt,
+        ...(bundle.payload.kind === "notebook" ? { cover: structuredClone(bundle.payload.cover) } : {}),
       };
     }
 
@@ -457,6 +460,7 @@ export class InMemoryVaultClient implements VaultClient {
         documentKind: bundle.kind,
         createdAt: bundle.payload.createdAt,
         updatedAt: bundle.payload.updatedAt,
+        ...(bundle.payload.kind === "notebook" ? { cover: structuredClone(bundle.payload.cover) } : {}),
       };
     }
 

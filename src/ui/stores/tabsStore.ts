@@ -3,12 +3,20 @@ import { create } from "zustand";
 export type TabKind = "canvas" | "notebook" | "pinned-pdf";
 export type SaveStatus = "saved" | "saving" | "error";
 
+export interface PinnedPdfTabMeta {
+  bundleRelPath: string;
+  assetId: string;
+  assetRelPath: string;
+  pageCount?: number;
+}
+
 export interface DocumentTab {
   id: string;
   kind: TabKind;
   title: string;
   documentPath: string;
   parentCanvasTitle?: string;
+  pinnedPdf?: PinnedPdfTabMeta;
   saveStatus: SaveStatus;
   saveError?: string;
 }
@@ -19,6 +27,7 @@ export interface OpenTabInput {
   title: string;
   documentPath: string;
   parentCanvasTitle?: string;
+  pinnedPdf?: PinnedPdfTabMeta;
   saveStatus?: SaveStatus;
 }
 
@@ -64,6 +73,7 @@ export const useTabsStore = create<TabsState>((set) => ({
         ...(input.parentCanvasTitle !== undefined
           ? { parentCanvasTitle: input.parentCanvasTitle }
           : {}),
+        ...(input.pinnedPdf !== undefined ? { pinnedPdf: input.pinnedPdf } : {}),
       };
 
       return {
@@ -130,6 +140,7 @@ export const useTabsStore = create<TabsState>((set) => ({
           ...(tab.parentCanvasTitle !== undefined
             ? { parentCanvasTitle: tab.parentCanvasTitle }
             : {}),
+          ...(tab.pinnedPdf !== undefined ? { pinnedPdf: tab.pinnedPdf } : {}),
           ...(status === "error" && errorMessage !== undefined ? { saveError: errorMessage } : {}),
         };
         return updated;

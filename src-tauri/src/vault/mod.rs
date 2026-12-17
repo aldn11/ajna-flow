@@ -133,6 +133,8 @@ pub enum VaultTreeEntry {
         document_kind: DocumentKind,
         created_at: String,
         updated_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cover: Option<NotebookCover>,
     },
 }
 
@@ -192,7 +194,11 @@ pub enum NotebookCover {
     #[serde(rename_all = "camelCase")]
     Preset { preset_id: String },
     #[serde(rename_all = "camelCase")]
-    Image { asset_id: String },
+    Image {
+        asset_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        asset_rel_path: Option<String>,
+    },
 }
 
 impl Default for NotebookCover {
@@ -353,6 +359,13 @@ impl DocumentPayload {
         match self {
             Self::Canvas(doc) => &doc.created_at,
             Self::Notebook(doc) => &doc.created_at,
+        }
+    }
+
+    pub fn notebook_cover(&self) -> Option<NotebookCover> {
+        match self {
+            Self::Canvas(_) => None,
+            Self::Notebook(doc) => Some(doc.cover.clone()),
         }
     }
 

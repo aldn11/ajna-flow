@@ -65,6 +65,8 @@ export const DEFAULT_TEXT_CARD_WIDTH = 300;
 export const DEFAULT_TEXT_CARD_HEIGHT = 160;
 export const DEFAULT_AUDIO_CARD_WIDTH = 340;
 export const DEFAULT_AUDIO_CARD_HEIGHT = 96;
+export const DEFAULT_PDF_CARD_WIDTH = 240;
+export const DEFAULT_PDF_CARD_HEIGHT = 310;
 export const MAX_INITIAL_IMAGE_WIDTH = 480;
 export const MAX_INITIAL_IMAGE_HEIGHT = 360;
 
@@ -320,6 +322,50 @@ export function createAudioCard(params: CreateAudioCardParams): AudioCard {
   }
   if (params.durationSec !== undefined && Number.isFinite(params.durationSec)) {
     card.durationSec = params.durationSec;
+  }
+  return card;
+}
+
+export interface CreatePdfCardParams {
+  x: number;
+  y: number;
+  assetId: string;
+  assetRelPath: string;
+  originalName: string;
+  byteSize?: number;
+  assetCreatedAt?: string;
+  pageCount?: number;
+  width?: number;
+  height?: number;
+  zIndex?: number;
+  id?: string;
+  timestamp?: string;
+}
+
+export function createPdfCard(params: CreatePdfCardParams): PdfCard {
+  const now = params.timestamp ?? new Date().toISOString();
+  const card: PdfCard = {
+    id: params.id ?? generateUuidV7(),
+    createdAt: now,
+    updatedAt: now,
+    kind: "pdf",
+    x: params.x,
+    y: params.y,
+    width: Math.max(MIN_CARD_WIDTH, params.width ?? DEFAULT_PDF_CARD_WIDTH),
+    height: Math.max(MIN_CARD_HEIGHT, params.height ?? DEFAULT_PDF_CARD_HEIGHT),
+    zIndex: params.zIndex ?? 1,
+    assetId: params.assetId,
+    assetRelPath: params.assetRelPath,
+    originalName: params.originalName,
+  };
+  if (params.byteSize !== undefined && Number.isFinite(params.byteSize)) {
+    card.byteSize = params.byteSize;
+  }
+  if (params.assetCreatedAt !== undefined) {
+    card.assetCreatedAt = params.assetCreatedAt;
+  }
+  if (params.pageCount !== undefined && Number.isFinite(params.pageCount)) {
+    card.pageCount = Math.max(1, Math.floor(params.pageCount));
   }
   return card;
 }

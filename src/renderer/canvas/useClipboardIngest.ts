@@ -4,6 +4,8 @@ import {
   type CanvasCard,
   DEFAULT_AUDIO_CARD_HEIGHT,
   DEFAULT_AUDIO_CARD_WIDTH,
+  DEFAULT_PDF_CARD_HEIGHT,
+  DEFAULT_PDF_CARD_WIDTH,
   DEFAULT_TEXT_CARD_HEIGHT,
   DEFAULT_TEXT_CARD_WIDTH,
   type Point2D,
@@ -12,11 +14,13 @@ import {
   computeInitialImageCardSize,
   createAudioCard,
   createImageCard,
+  createPdfCard,
   createTextCard,
   plainTextToCardHtml,
 } from "../../domain";
 import { useToastStore } from "../../ui/stores/toastStore";
 import { isEditableTarget } from "../dom/isEditableTarget";
+import { inspectPdfBytes } from "../pdf/pdfEngine";
 
 export interface UseClipboardIngestOptions {
   enabled: boolean;
@@ -171,7 +175,31 @@ export function useClipboardIngest({
       }
 
       if (kind === "pdf") {
-        pushToast("info", `Pinned PDF Cards for "${originalName}" are not supported yet.`);
+        try {
+          const bytes = await readFileBytes(file);
+          const [descriptor, pageSpecs] = await Promise.all([
+            vaultClient.importAsset(bundleRelPath, {
+              originalName,
+              mimeType: "application/pdf",
+              source: { kind: "bytes", data: bytes },
+            }),
+            inspectPdfBytes(new Uint8Array(bytes)),
+          ]);
+          const card = createPdfCard({
+            x: centerWorld.x - DEFAULT_PDF_CARD_WIDTH / 2,
+            y: centerWorld.y - DEFAULT_PDF_CARD_HEIGHT / 2,
+            assetId: descriptor.id,
+            assetRelPath: descriptor.relativePath,
+            originalName: descriptor.originalName,
+            byteSize: descriptor.byteSize,
+            assetCreatedAt: descriptor.createdAt,
+            pageCount: pageSpecs.length,
+            zIndex,
+          });
+          onCreateCard(card);
+        } catch {
+          pushToast("error", `Failed to import PDF "${originalName}".`);
+        }
         return;
       }
 

@@ -28,7 +28,8 @@ import { InkToolbar } from "../ink/InkToolbar";
 import { buildActiveToolConfig, useInkToolStore } from "../stores/inkToolStore";
 import { useNotebookHistoryStore } from "../stores/notebookHistoryStore";
 import { useSettingsStore } from "../stores/settingsStore";
-import { useVaultStore } from "../stores/vaultStore";
+import { useToastStore } from "../stores/toastStore";
+import { formatVaultError, useVaultStore } from "../stores/vaultStore";
 import { ThumbnailSidebar } from "./ThumbnailSidebar";
 
 export interface NotebookDocumentHostProps {
@@ -253,8 +254,15 @@ export function NotebookDocumentHost({
           }
           loadedHandles.push(handle);
           nextMap[assetRelPath] = handle;
-        } catch {
-          // Fallback placeholder renders if PDF cannot be loaded
+        } catch (err) {
+          if (!cancelled) {
+            useToastStore
+              .getState()
+              .pushToast(
+                "warning",
+                `Some PDF pages could not be loaded (${formatVaultError(err, "missing or unreadable PDF Asset")}).`,
+              );
+          }
         }
       }
       if (!cancelled) {

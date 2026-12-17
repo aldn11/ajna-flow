@@ -22,13 +22,7 @@ const WACOM_INTUOS_S: TabletProfile = {
   detectedVia: "libwacom",
 };
 
-function ShortcutHarness({
-  onUndo,
-  onRedo,
-}: {
-  onUndo: () => void;
-  onRedo: () => void;
-}) {
+function ShortcutHarness({ onUndo, onRedo }: { onUndo: () => void; onRedo: () => void }) {
   useRegisterShortcutHandlers({ undo: onUndo, redo: onRedo }, true);
   return (
     <div>
@@ -53,9 +47,7 @@ describe("ShortcutsAndTabletTab and useShortcutDispatcher", () => {
     await useSettingsStore.getState().hydrate(settingsClient);
     await useTabletStore.getState().detect(tabletClient);
 
-    render(
-      <ShortcutsAndTabletTab settingsClient={settingsClient} tabletClient={tabletClient} />,
-    );
+    render(<ShortcutsAndTabletTab settingsClient={settingsClient} tabletClient={tabletClient} />);
 
     // Rebind Pen from "P" to "E" (which conflicts with Eraser)
     const penShortcutBtn = screen.getByRole("button", { name: "Shortcut for Pen" });
@@ -83,9 +75,7 @@ describe("ShortcutsAndTabletTab and useShortcutDispatcher", () => {
     await useSettingsStore.getState().hydrate(settingsClient);
     await useTabletStore.getState().detect(tabletClient);
 
-    render(
-      <ShortcutsAndTabletTab settingsClient={settingsClient} tabletClient={tabletClient} />,
-    );
+    render(<ShortcutsAndTabletTab settingsClient={settingsClient} tabletClient={tabletClient} />);
 
     // 1. Bind Stylus Button 1 to recorded keyboard shortcut Ctrl+Z
     const btn1Mode = screen.getByLabelText("Stylus Button 1 binding type");
@@ -217,9 +207,7 @@ describe("ShortcutsAndTabletTab and useShortcutDispatcher", () => {
     await useSettingsStore.getState().hydrate(settingsClient);
     await useTabletStore.getState().detect(tabletClient);
 
-    render(
-      <ShortcutsAndTabletTab settingsClient={settingsClient} tabletClient={tabletClient} />,
-    );
+    render(<ShortcutsAndTabletTab settingsClient={settingsClient} tabletClient={tabletClient} />);
 
     // Dead pad:button:0 rows are not rendered; note explains pad express-key mapping
     expect(screen.queryByText("pad:button:0")).not.toBeInTheDocument();
@@ -247,5 +235,36 @@ describe("ShortcutsAndTabletTab and useShortcutDispatcher", () => {
       expect(screen.getByText(/Captured button signal:/)).toBeInTheDocument();
       expect(captureBtn).toHaveAttribute("aria-pressed", "false");
     });
+  });
+
+  it("maps Linux stylus:button:1 to Stylus Button 2 (stylus:button:5) and fires one-shot edit.undo repeatedly without release", async () => {
+    const settingsClient = new InMemorySettingsClient({
+      tabletBindings: {
+        [WACOM_INTUOS_S.deviceId]: {
+          "stylus:button:5": { kind: "action", actionId: "edit.undo" },
+        },
+      },
+    });
+    const tabletClient = new InMemoryTabletClient([WACOM_INTUOS_S]);
+    await useSettingsStore.getState().hydrate(settingsClient);
+    await useTabletStore.getState().detect(tabletClient);
+
+    const onUndo = vi.fn();
+    render(<ShortcutHarness onUndo={onUndo} onRedo={vi.fn()} />);
+
+    // First press of stylus button 1 (Linux BTN_STYLUS -> W3C button 1)
+    const press1 = new Event("pointerdown", { bubbles: true, cancelable: true });
+    Object.defineProperty(press1, "pointerType", { value: "pen" });
+    Object.defineProperty(press1, "button", { value: 1 });
+    window.dispatchEvent(press1);
+    expect(onUndo).toHaveBeenCalledTimes(1);
+
+    // Wait past 40ms dedupe window and press again WITHOUT dispatching pointerup
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const press2 = new Event("pointerdown", { bubbles: true, cancelable: true });
+    Object.defineProperty(press2, "pointerType", { value: "pen" });
+    Object.defineProperty(press2, "button", { value: 1 });
+    window.dispatchEvent(press2);
+    expect(onUndo).toHaveBeenCalledTimes(2);
   });
 });

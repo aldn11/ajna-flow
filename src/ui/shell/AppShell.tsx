@@ -18,10 +18,12 @@ import { useVaultStore } from "../stores/vaultStore";
 import { VaultOnboarding } from "../vault/VaultOnboarding";
 import { VaultSidebar } from "../vault/VaultSidebar";
 import { AudioMiniPlayer } from "./AudioMiniPlayer";
+import { DocumentErrorBoundary } from "./DocumentErrorBoundary";
 import { SettingsModal } from "./SettingsModal";
 import { SidebarFrame } from "./SidebarFrame";
 import { TabBar } from "./TabBar";
 import { ToastHost } from "./ToastHost";
+import { useUiZoom } from "./useUiZoom";
 import "./theme.css";
 
 export interface AppShellProps {
@@ -61,9 +63,11 @@ export function AppShell({
   const cycleTab = useTabsStore((state) => state.cycleTab);
 
   const hydrated = useSettingsStore((state) => state.hydrated);
+  const activeTheme = useSettingsStore((state) => state.settings.theme);
   const activeVaultPathSetting = useSettingsStore((state) => state.settings.activeVaultPath);
   const inkPresetsSetting = useSettingsStore((state) => state.settings.inkPresets);
   const hydrateSettings = useSettingsStore((state) => state.hydrate);
+  const refreshOmarchyTheme = useSettingsStore((state) => state.refreshOmarchyTheme);
   const syncInkPresets = useInkToolStore((state) => state.syncFromAppSettings);
   const modalOpen = useSettingsStore((state) => state.modalOpen);
   const openSettingsModal = useSettingsStore((state) => state.openModal);
@@ -91,11 +95,24 @@ export function AppShell({
     });
   }, [hydrateSettings, settingsClient, pushToast]);
 
+  // Live-sync Omarchy system theme whenever the window regains focus
+  useEffect(() => {
+    if (activeTheme !== "omarchy") {
+      return;
+    }
+    const handleFocus = () => {
+      void refreshOmarchyTheme(settingsClient);
+    };
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, [activeTheme, refreshOmarchyTheme, settingsClient]);
+
   useEffect(() => {
     void detectTablets(tabletClient);
   }, [detectTablets, tabletClient]);
 
   useShortcutDispatcher({ enabled: !modalOpen });
+  useUiZoom();
 
   const inkPresetsHydratedRef = useRef(false);
 
@@ -265,37 +282,43 @@ export function AppShell({
                 dialogClient={dialogClient}
               />
             ) : activeTab ? (
-              activeTab.kind === "canvas" ? (
-                <CanvasDocumentHost
-                  documentId={activeTab.id}
-                  vaultClient={vaultClient}
-                  settingsClient={settingsClient}
-                />
-              ) : activeTab.kind === "notebook" ? (
-                <NotebookDocumentHost
-                  documentId={activeTab.id}
-                  vaultClient={vaultClient}
-                  settingsClient={settingsClient}
-                />
-              ) : activeTab.kind === "pinned-pdf" && activeTab.pinnedPdf ? (
-                <PinnedPdfView
-                  tabId={activeTab.id}
-                  bundleRelPath={activeTab.pinnedPdf.bundleRelPath}
-                  assetId={activeTab.pinnedPdf.assetId}
-                  assetRelPath={activeTab.pinnedPdf.assetRelPath}
-                  {...(activeTab.pinnedPdf.pageCount !== undefined
-                    ? { pageCountHint: activeTab.pinnedPdf.pageCount }
-                    : {})}
-                  vaultClient={vaultClient}
-                  settingsClient={settingsClient}
-                />
-              ) : (
-                <InkDocumentHost
-                  documentId={activeTab.id}
-                  vaultClient={vaultClient}
-                  settingsClient={settingsClient}
-                />
-              )
+              <DocumentErrorBoundary
+                key={activeTab.id}
+                documentTitle={activeTab.title}
+                onCloseTab={() => handleCloseTab(activeTab.id)}
+              >
+                {activeTab.kind === "canvas" ? (
+                  <CanvasDocumentHost
+                    documentId={activeTab.id}
+                    vaultClient={vaultClient}
+                    settingsClient={settingsClient}
+                  />
+                ) : activeTab.kind === "notebook" ? (
+                  <NotebookDocumentHost
+                    documentId={activeTab.id}
+                    vaultClient={vaultClient}
+                    settingsClient={settingsClient}
+                  />
+                ) : activeTab.kind === "pinned-pdf" && activeTab.pinnedPdf ? (
+                  <PinnedPdfView
+                    tabId={activeTab.id}
+                    bundleRelPath={activeTab.pinnedPdf.bundleRelPath}
+                    assetId={activeTab.pinnedPdf.assetId}
+                    assetRelPath={activeTab.pinnedPdf.assetRelPath}
+                    {...(activeTab.pinnedPdf.pageCount !== undefined
+                      ? { pageCountHint: activeTab.pinnedPdf.pageCount }
+                      : {})}
+                    vaultClient={vaultClient}
+                    settingsClient={settingsClient}
+                  />
+                ) : (
+                  <InkDocumentHost
+                    documentId={activeTab.id}
+                    vaultClient={vaultClient}
+                    settingsClient={settingsClient}
+                  />
+                )}
+              </DocumentErrorBoundary>
             ) : (
               <div className="surface-placeholder">
                 <h2>Ajna-Flow</h2>

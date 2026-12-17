@@ -1,7 +1,12 @@
+pub mod audio;
 pub mod tablet;
 pub mod vault;
 
-use crate::settings::{AppSettings, SettingsError, SettingsStore};
+use crate::audio::NativeAudioPlayer;
+use crate::settings::{
+    read_omarchy_theme as load_omarchy_theme_palette, AppSettings, OmarchyThemePalette,
+    SettingsError, SettingsStore,
+};
 use crate::tablet::TabletInspector;
 use crate::vault::{VaultError, VaultRepository};
 use std::sync::{Arc, RwLock};
@@ -10,6 +15,7 @@ use tauri::State;
 pub struct AppState {
     pub settings: Arc<dyn SettingsStore>,
     pub tablet_inspector: Arc<dyn TabletInspector>,
+    pub audio: Arc<NativeAudioPlayer>,
     active_vault: RwLock<Option<Arc<dyn VaultRepository>>>,
 }
 
@@ -22,6 +28,7 @@ impl AppState {
         Self {
             settings,
             tablet_inspector,
+            audio: NativeAudioPlayer::spawn(),
             active_vault: RwLock::new(initial_vault),
         }
     }
@@ -58,4 +65,9 @@ pub fn save_settings(
     settings: AppSettings,
 ) -> Result<(), SettingsError> {
     state.settings.save(&settings)
+}
+
+#[tauri::command]
+pub fn read_omarchy_theme() -> Option<OmarchyThemePalette> {
+    load_omarchy_theme_palette()
 }

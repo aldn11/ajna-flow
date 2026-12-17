@@ -12,6 +12,7 @@ import {
   canRedo,
   canUndo,
   clampZoom,
+  getThemeSurfaceTone,
   normalizeViewport,
   parseStoredCards,
   parseStoredConnectors,
@@ -19,10 +20,7 @@ import {
 } from "../../domain";
 import { CanvasView, useRegisterShortcutHandlers } from "../../renderer";
 import { InkToolbar } from "../ink/InkToolbar";
-import {
-  type CanvasHistorySnapshot,
-  useCanvasHistoryStore,
-} from "../stores/canvasHistoryStore";
+import { type CanvasHistorySnapshot, useCanvasHistoryStore } from "../stores/canvasHistoryStore";
 import { useCanvasViewportStore } from "../stores/canvasViewportStore";
 import { buildActiveToolConfig, useInkToolStore } from "../stores/inkToolStore";
 import { useSettingsStore } from "../stores/settingsStore";
@@ -57,6 +55,8 @@ export function CanvasDocumentHost({
   const mutateDocument = useVaultStore((s) => s.mutateDocument);
 
   const theme = useSettingsStore((s) => s.settings.theme);
+  const omarchyTheme = useSettingsStore((s) => s.omarchyTheme);
+  const surfaceTone = getThemeSurfaceTone(theme, omarchyTheme);
   const modalOpen = useSettingsStore((s) => s.modalOpen);
 
   const activeTool = useInkToolStore((s) => s.activeTool);
@@ -173,7 +173,10 @@ export function CanvasDocumentHost({
         clearTimeout(viewportSyncTimerRef.current);
       }
 
-      const syncDelay = Math.min(VIEWPORT_SYNC_DEBOUNCE_MS, useVaultStore.getState().autoSaveDelayMs);
+      const syncDelay = Math.min(
+        VIEWPORT_SYNC_DEBOUNCE_MS,
+        useVaultStore.getState().autoSaveDelayMs,
+      );
       const persistViewport = () => {
         viewportSyncTimerRef.current = null;
         const latest = useCanvasViewportStore.getState().viewports[documentId];
@@ -356,7 +359,7 @@ export function CanvasDocumentHost({
         connectors={currentSnapshot.connectors}
         strokes={currentSnapshot.strokes}
         toolConfig={toolConfig}
-        surfaceTone={theme}
+        surfaceTone={surfaceTone}
         onViewportChange={handleViewportChange}
         onCommitCards={handleCommitCards}
         onAppendCard={handleAppendCard}

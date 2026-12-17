@@ -69,6 +69,168 @@ pub enum ThemeMode {
     #[default]
     Dark,
     Light,
+    Omarchy,
+    Matrix,
+    Sakura,
+    Dracula,
+    Nord,
+    Gruvbox,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OmarchyThemePalette {
+    pub name: String,
+    pub mode: String,
+    pub background: String,
+    pub dark_background: String,
+    pub lighter_background: String,
+    pub foreground: String,
+    pub muted: String,
+    pub accent: String,
+    pub selection: String,
+    pub red: String,
+    pub yellow: String,
+}
+
+fn format_theme_display_name(raw: &str) -> String {
+    raw.trim()
+        .split(['-', '_', ' '])
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn parse_omarchy_colors_toml(
+    contents: &str,
+    theme_name: Option<&str>,
+) -> Option<OmarchyThemePalette> {
+    let mut map: BTreeMap<String, String> = BTreeMap::new();
+    for raw_line in contents.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, rest)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim().to_string();
+        let trimmed_rest = rest.trim();
+        let value = if let Some(after_quote) = trimmed_rest.strip_prefix('"') {
+            after_quote
+                .split('"')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_string()
+        } else if let Some(after_quote) = trimmed_rest.strip_prefix('\'') {
+            after_quote
+                .split('\'')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_string()
+        } else {
+            trimmed_rest
+                .split('#')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_string()
+        };
+        if !key.is_empty() && !value.is_empty() {
+            map.insert(key, value);
+        }
+    }
+
+    let background = map.get("background")?.clone();
+    let foreground = map.get("foreground")?.clone();
+    let mode = match map.get("mode").map(String::as_str) {
+        Some("light") => "light".to_string(),
+        _ => "dark".to_string(),
+    };
+    let dark_background = map
+        .get("dark_background")
+        .or_else(|| map.get("darker_background"))
+        .cloned()
+        .unwrap_or_else(|| background.clone());
+    let lighter_background = map
+        .get("lighter_background")
+        .or_else(|| map.get("selection"))
+        .cloned()
+        .unwrap_or_else(|| dark_background.clone());
+    let muted = map
+        .get("muted")
+        .or_else(|| map.get("dark_foreground"))
+        .cloned()
+        .unwrap_or_else(|| foreground.clone());
+    let accent = map
+        .get("accent")
+        .or_else(|| map.get("blue"))
+        .cloned()
+        .unwrap_or_else(|| "#7c8cf8".to_string());
+    let selection = map
+        .get("selection")
+        .cloned()
+        .unwrap_or_else(|| lighter_background.clone());
+    let red = map
+        .get("red")
+        .cloned()
+        .unwrap_or_else(|| "#f87171".to_string());
+    let yellow = map
+        .get("yellow")
+        .cloned()
+        .unwrap_or_else(|| "#fbbf24".to_string());
+
+    let display_name = theme_name
+        .map(format_theme_display_name)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Omarchy".to_string());
+
+    Some(OmarchyThemePalette {
+        name: display_name,
+        mode,
+        background,
+        dark_background,
+        lighter_background,
+        foreground,
+        muted,
+        accent,
+        selection,
+        red,
+        yellow,
+    })
+}
+
+pub fn read_omarchy_theme_from_dir(current_dir: &Path) -> Option<OmarchyThemePalette> {
+    let colors_path = current_dir.join("theme").join("colors.toml");
+    let contents = fs::read_to_string(&colors_path).ok()?;
+    let raw_name = fs::read_to_string(current_dir.join("theme.name")).ok();
+    parse_omarchy_colors_toml(&contents, raw_name.as_deref())
+}
+
+pub fn read_omarchy_theme() -> Option<OmarchyThemePalette> {
+    let home = dirs::home_dir()?;
+    let candidates = [
+        home.join(".local")
+            .join("state")
+            .join("omarchy")
+            .join("current"),
+        home.join(".config").join("omarchy").join("current"),
+    ];
+    for candidate in &candidates {
+        if let Some(palette) = read_omarchy_theme_from_dir(candidate) {
+            return Some(palette);
+        }
+    }
+    None
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -325,5 +487,43 @@ mod tests {
         };
         store.save(&updated).expect("save");
         assert_eq!(store.load().expect("reloaded").theme, ThemeMode::Light);
+    }
+
+    #[test]
+    fn parses_omarchy_colors_toml_and_reads_from_directory() {
+        let dir = TempDir::new().expect("tempdir");
+        let current = dir.path().join("current");
+        let theme_dir = current.join("theme");
+        fs::create_dir_all(&theme_dir).expect("create theme dir");
+        fs::write(current.join("theme.name"), "tokyo-night\n").expect("write theme.name");
+        fs::write(
+            theme_dir.join("colors.toml"),
+            r##"
+mode = "dark"
+accent = "#7aa2f7"
+selection = "#283457"
+muted = "#565f89"
+background = "#1a1b26"
+dark_background = "#16161e"
+lighter_background = "#24283b"
+foreground = "#c0caf5"
+red = "#f7768e"
+yellow = "#e0af68"
+"##,
+        )
+        .expect("write colors.toml");
+
+        let palette = read_omarchy_theme_from_dir(&current).expect("parsed omarchy palette");
+        assert_eq!(palette.name, "Tokyo Night");
+        assert_eq!(palette.mode, "dark");
+        assert_eq!(palette.background, "#1a1b26");
+        assert_eq!(palette.accent, "#7aa2f7");
+        assert_eq!(palette.foreground, "#c0caf5");
+    }
+
+    #[test]
+    fn missing_omarchy_colors_toml_returns_none() {
+        let dir = TempDir::new().expect("tempdir");
+        assert!(read_omarchy_theme_from_dir(dir.path()).is_none());
     }
 }

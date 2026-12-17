@@ -20,7 +20,48 @@ import {
 } from "../../domain";
 import { useToastStore } from "../../ui/stores/toastStore";
 import { isEditableTarget } from "../dom/isEditableTarget";
-import { inspectPdfBytes } from "../pdf/pdfEngine";
+import { inspectPdfBytes, loadPdfDocument } from "../pdf/pdfEngine";
+
+const MAX_IN_MEMORY_IPC_FILE_BYTES = 12 * 1024 * 1024; // 12 MiB guard for JSON byte-array IPC
+
+function guessMimeFromName(name: string, kind: "image" | "audio" | "pdf"): string {
+  const lower = name.toLowerCase();
+  if (kind === "pdf") return "application/pdf";
+  if (kind === "audio") {
+    if (lower.endsWith(".wav")) return "audio/wav";
+    if (lower.endsWith(".ogg")) return "audio/ogg";
+    if (lower.endsWith(".m4a")) return "audio/mp4";
+    if (lower.endsWith(".webm")) return "audio/webm";
+    return "audio/mpeg";
+  }
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".gif")) return "image/gif";
+  if (lower.endsWith(".svg")) return "image/svg+xml";
+  return "image/png";
+}
+
+function measureImageUrlDimensions(url: string): Promise<{ width: number; height: number }> {
+  if (typeof Image === "undefined") {
+    return Promise.resolve({ width: 400, height: 300 });
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    const timeout = setTimeout(() => resolve({ width: 400, height: 300 }), 800);
+    img.onload = () => {
+      clearTimeout(timeout);
+      resolve({
+        width: img.naturalWidth > 0 ? img.naturalWidth : 400,
+        height: img.naturalHeight > 0 ? img.naturalHeight : 300,
+      });
+    };
+    img.onerror = () => {
+      clearTimeout(timeout);
+      resolve({ width: 400, height: 300 });
+    };
+    img.src = url;
+  });
+}
 
 export interface UseClipboardIngestOptions {
   enabled: boolean;
@@ -105,6 +146,14 @@ export function useClipboardIngest({
           ? file.name
           : defaultImageFileName(file.type || "image/png");
       const kind = classifyFilePayload(originalName, file.type);
+
+      if (file.size > MAX_IN_MEMORY_IPC_FILE_BYTES) {
+        pushToast(
+          "warning",
+          `"${originalName}" is too large for clipboard/drop transfer. Use the Image, PDF, or Audio button at the bottom-left of the Canvas for zero-copy import.`,
+        );
+        return;
+      }
 
       if (kind === "image") {
         try {
@@ -208,6 +257,121 @@ export function useClipboardIngest({
     [bundleRelPath, onCreateCard, pushToast, vaultClient],
   );
 
+  /**
+   * Zero-copy OS file import via Rust `AssetImportSource::FilePath`.
+   * Avoids allocating huge JS byte arrays over JSON IPC (preventing WebKitGTK OOM crashes
+   * on large audio and PDF files).
+   */
+  const ingestFilePath = useCallback(
+    async (sourcePath: string, centerWorld: Point2D, zIndex: number): Promise<void> => {
+      const originalName = sourcePath.split(/[/\\]/).pop()?.trim() || "asset";
+      const kind = classifyFilePayload(originalName, "");
+
+      if (kind === "unsupported-audio") {
+        pushToast(
+          "warning",
+          `Unsupported audio format "${originalName}". Supported formats: .mp3, .wav, .ogg, .m4a, .webm.`,
+        );
+        return;
+      }
+
+      if (kind === "image") {
+        try {
+          const descriptor = await vaultClient.importAsset(bundleRelPath, {
+            originalName,
+            mimeType: guessMimeFromName(originalName, "image"),
+            source: { kind: "filePath", sourcePath },
+          });
+          const url = await vaultClient.resolveAssetUrl(bundleRelPath, descriptor.relativePath);
+          const dims = await measureImageUrlDimensions(url);
+          const { width, height } = computeInitialImageCardSize(dims.width, dims.height);
+          const card = createImageCard({
+            x: centerWorld.x - width / 2,
+            y: centerWorld.y - height / 2,
+            assetId: descriptor.id,
+            assetRelPath: descriptor.relativePath,
+            originalName: descriptor.originalName,
+            mimeType: descriptor.mimeType,
+            byteSize: descriptor.byteSize,
+            assetCreatedAt: descriptor.createdAt,
+            naturalWidth: dims.width,
+            naturalHeight: dims.height,
+            zIndex,
+          });
+          onCreateCard(card);
+        } catch {
+          pushToast("error", `Failed to import image "${originalName}".`);
+        }
+        return;
+      }
+
+      if (kind === "audio") {
+        try {
+          const descriptor = await vaultClient.importAsset(bundleRelPath, {
+            originalName,
+            mimeType: guessMimeFromName(originalName, "audio"),
+            source: { kind: "filePath", sourcePath },
+          });
+          const card = createAudioCard({
+            x: centerWorld.x - DEFAULT_AUDIO_CARD_WIDTH / 2,
+            y: centerWorld.y - DEFAULT_AUDIO_CARD_HEIGHT / 2,
+            assetId: descriptor.id,
+            assetRelPath: descriptor.relativePath,
+            originalName: descriptor.originalName,
+            mimeType: descriptor.mimeType,
+            byteSize: descriptor.byteSize,
+            assetCreatedAt: descriptor.createdAt,
+            zIndex,
+          });
+          onCreateCard(card);
+        } catch {
+          pushToast("error", `Failed to import audio "${originalName}".`);
+        }
+        return;
+      }
+
+      if (kind === "pdf") {
+        try {
+          const descriptor = await vaultClient.importAsset(bundleRelPath, {
+            originalName,
+            mimeType: "application/pdf",
+            source: { kind: "filePath", sourcePath },
+          });
+          let pageCount: number | undefined;
+          try {
+            const url = await vaultClient.resolveAssetUrl(bundleRelPath, descriptor.relativePath);
+            const handle = await loadPdfDocument({ kind: "url", url });
+            try {
+              pageCount = handle.numPages;
+            } finally {
+              await handle.destroy();
+            }
+          } catch {
+            // Fallback: pageCount will be detected when opened
+          }
+          const card = createPdfCard({
+            x: centerWorld.x - DEFAULT_PDF_CARD_WIDTH / 2,
+            y: centerWorld.y - DEFAULT_PDF_CARD_HEIGHT / 2,
+            assetId: descriptor.id,
+            assetRelPath: descriptor.relativePath,
+            originalName: descriptor.originalName,
+            byteSize: descriptor.byteSize,
+            assetCreatedAt: descriptor.createdAt,
+            ...(pageCount !== undefined ? { pageCount } : {}),
+            zIndex,
+          });
+          onCreateCard(card);
+        } catch {
+          pushToast("error", `Failed to import PDF "${originalName}".`);
+        }
+        return;
+      }
+
+      pushToast("warning", `Unsupported file type: "${originalName}".`);
+    },
+    [bundleRelPath, onCreateCard, pushToast, vaultClient],
+  );
+
   const ingestText = useCallback(
     (text: string, centerWorld: Point2D) => {
       const kind = classifyTextPayload(text);
@@ -275,7 +439,10 @@ export function useClipboardIngest({
 
   const handleDragOver = useCallback((event: ReactDragEvent<HTMLElement>) => {
     const types = event.dataTransfer?.types;
-    if (types && (Array.from(types).includes("Files") || Array.from(types).includes("text/plain"))) {
+    if (
+      types &&
+      (Array.from(types).includes("Files") || Array.from(types).includes("text/plain"))
+    ) {
       event.preventDefault();
       event.dataTransfer.dropEffect = "copy";
       setIsDragOver(true);
@@ -322,6 +489,8 @@ export function useClipboardIngest({
 
   return {
     isDragOver,
+    ingestFile,
+    ingestFilePath,
     handleDragOver,
     handleDragLeave,
     handleDrop,

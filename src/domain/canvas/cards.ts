@@ -238,11 +238,7 @@ export function computeInitialImageCardSize(
 ): { width: number; height: number } {
   const safeW = naturalWidth > 0 && Number.isFinite(naturalWidth) ? naturalWidth : 400;
   const safeH = naturalHeight > 0 && Number.isFinite(naturalHeight) ? naturalHeight : 300;
-  const scale = Math.min(
-    1,
-    MAX_INITIAL_IMAGE_WIDTH / safeW,
-    MAX_INITIAL_IMAGE_HEIGHT / safeH,
-  );
+  const scale = Math.min(1, MAX_INITIAL_IMAGE_WIDTH / safeW, MAX_INITIAL_IMAGE_HEIGHT / safeH);
   const width = Math.max(MIN_CARD_WIDTH, Math.round(safeW * scale));
   const height = Math.max(MIN_CARD_HEIGHT, Math.round(safeH * scale));
   return { width, height };
@@ -459,9 +455,7 @@ export function resizeCardFromCorner(
   const anchorY = corner === "nw" || corner === "ne" ? initial.y + initial.height : initial.y;
 
   const rawWidth =
-    corner === "nw" || corner === "sw"
-      ? initial.width - deltaWorldX
-      : initial.width + deltaWorldX;
+    corner === "nw" || corner === "sw" ? initial.width - deltaWorldX : initial.width + deltaWorldX;
   const rawHeight =
     corner === "nw" || corner === "ne"
       ? initial.height - deltaWorldY

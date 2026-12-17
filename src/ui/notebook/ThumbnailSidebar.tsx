@@ -288,7 +288,9 @@ export function ThumbnailSidebar({
                   {isPdf ? (
                     <span className="notebook-thumb-pdf-badge">
                       <FileText size={14} aria-hidden="true" />
-                      <span>PDF {page.background.kind === "pdf" ? page.background.pdfPageNumber : ""}</span>
+                      <span>
+                        PDF {page.background.kind === "pdf" ? page.background.pdfPageNumber : ""}
+                      </span>
                     </span>
                   ) : (
                     <span className="notebook-thumb-pattern-label">

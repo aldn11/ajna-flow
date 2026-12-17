@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertCircle } from "lucide-react";
 import { type SettingsClient } from "../../adapters/tauri/settingsClient";
 import { type VaultClient } from "../../adapters/tauri/vaultClient";
 import {
@@ -6,6 +7,7 @@ import {
   type Page,
   type PageBlock,
   type PdfAnnotationOverlay,
+  type PdfPageSizeSpec,
   type Stroke,
   addPageBlock,
   buildPagesFromPdfOverlay,
@@ -24,7 +26,7 @@ import { buildActiveToolConfig, useInkToolStore } from "../../ui/stores/inkToolS
 import { useNotebookHistoryStore } from "../../ui/stores/notebookHistoryStore";
 import { useSettingsStore } from "../../ui/stores/settingsStore";
 import { useTabsStore } from "../../ui/stores/tabsStore";
-import { useVaultStore } from "../../ui/stores/vaultStore";
+import { formatVaultError, useVaultStore } from "../../ui/stores/vaultStore";
 import { useAssetUrl } from "../canvas/useAssetUrl";
 import { useRegisterShortcutHandlers } from "../input/useShortcutDispatcher";
 import { NotebookView } from "../notebook/NotebookView";
@@ -81,10 +83,12 @@ export function PinnedPdfView({
   const [loadedPages, setLoadedPages] = useState<Page[]>([]);
   const [activePageId, setActivePageId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
 
   const baseOverlayRef = useRef<PdfAnnotationOverlay>(
     createEmptyPdfAnnotationOverlay(generateUuidV7(), assetId, new Date().toISOString()),
   );
+  const annotationsReadOnlyRef = useRef(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestPagesRef = useRef<Page[] | null>(null);
 
@@ -100,18 +104,41 @@ export function PinnedPdfView({
     let cancelled = false;
     let activeHandle: PdfDocumentHandle | null = null;
     setLoading(true);
+    setRecoveryNotice(null);
+    annotationsReadOnlyRef.current = false;
 
     void (async () => {
-      const [overlay, handle] = await Promise.all([
-        vaultClient
-          .loadPdfAnnotations(bundleRelPath, assetId)
-          .catch(() =>
-            createEmptyPdfAnnotationOverlay(generateUuidV7(), assetId, new Date().toISOString()),
-          ),
-        srcUrl
-          ? loadPdfDocument({ kind: "url", url: srcUrl }).catch(() => null)
-          : Promise.resolve(null),
-      ]);
+      const warnings: string[] = [];
+      let annotationsLoadFailed = false;
+
+      const overlayPromise = vaultClient
+        .loadPdfAnnotations(bundleRelPath, assetId)
+        .catch((err: unknown) => {
+          annotationsLoadFailed = true;
+          warnings.push(
+            `Saved PDF annotations could not be loaded (${formatVaultError(err, "corrupt annotation data")}). Opened in read-only annotation mode so existing data on disk is not overwritten.`,
+          );
+          return createEmptyPdfAnnotationOverlay(
+            generateUuidV7(),
+            assetId,
+            new Date().toISOString(),
+          );
+        });
+
+      const handlePromise = srcUrl
+        ? loadPdfDocument({ kind: "url", url: srcUrl }).catch((err: unknown) => {
+            warnings.push(
+              `PDF file could not be rendered (${formatVaultError(err, "missing or unreadable PDF Asset")}).`,
+            );
+            return null;
+          })
+        : Promise.resolve(null);
+
+      if (loadError) {
+        warnings.push("The source PDF Asset is missing from this Document Bundle.");
+      }
+
+      const [overlay, handle] = await Promise.all([overlayPromise, handlePromise]);
 
       if (cancelled) {
         if (handle) void handle.destroy();
@@ -119,19 +146,35 @@ export function PinnedPdfView({
       }
 
       activeHandle = handle;
+      annotationsReadOnlyRef.current = annotationsLoadFailed;
       baseOverlayRef.current = overlay;
       setPdfDoc(handle);
 
       const fallbackCount = Math.max(1, pageCountHint ?? 1);
-      const specs = handle
-        ? await handle.getPageSpecs()
-        : Array.from({ length: fallbackCount }, (_, idx) => ({
-            pageNumber: idx + 1,
-            width: PAGE_BASE_DIMENSIONS.a4.width,
-            height: PAGE_BASE_DIMENSIONS.a4.height,
-          }));
+      const fallbackSpecs = (): PdfPageSizeSpec[] =>
+        Array.from({ length: fallbackCount }, (_, idx) => ({
+          pageNumber: idx + 1,
+          width: PAGE_BASE_DIMENSIONS.a4.width,
+          height: PAGE_BASE_DIMENSIONS.a4.height,
+        }));
+
+      let specs: PdfPageSizeSpec[];
+      if (handle) {
+        try {
+          specs = await handle.getPageSpecs();
+        } catch (err: unknown) {
+          warnings.push(
+            `PDF page dimensions could not be read (${formatVaultError(err, "corrupt PDF metadata")}).`,
+          );
+          specs = fallbackSpecs();
+        }
+      } else {
+        specs = fallbackSpecs();
+      }
 
       if (cancelled) return;
+
+      setRecoveryNotice(warnings.length > 0 ? warnings.join(" ") : null);
 
       const hydrated = buildPagesFromPdfOverlay(assetId, assetRelPath, specs, overlay);
       setLoadedPages(hydrated);
@@ -160,6 +203,9 @@ export function PinnedPdfView({
 
   const flushOverlayNow = useCallback(
     async (pagesToSave: Page[]) => {
+      if (annotationsReadOnlyRef.current) {
+        return;
+      }
       const map = extractOverlayMapFromPages(pagesToSave);
       const serialized = serializePdfAnnotationOverlay(baseOverlayRef.current, map);
       baseOverlayRef.current = serialized;
@@ -177,6 +223,9 @@ export function PinnedPdfView({
 
   const scheduleOverlaySave = useCallback(
     (nextPages: Page[]) => {
+      if (annotationsReadOnlyRef.current) {
+        return;
+      }
       latestPagesRef.current = nextPages;
       setTabSaveStatus(tabId, "saving");
       if (saveTimerRef.current !== null) {
@@ -300,29 +349,38 @@ export function PinnedPdfView({
         />
       </div>
 
-      {loading && pages.length === 0 ? (
-        <div className="surface-placeholder">
-          <p>Loading PDF...</p>
+      {recoveryNotice && (
+        <div className="save-error-banner" role="alert" data-testid="pinned-pdf-recovery-banner">
+          <AlertCircle size={15} aria-hidden="true" />
+          <span className="save-error-banner-text">{recoveryNotice}</span>
         </div>
-      ) : (
-        <NotebookView
-          bundleRelPath={bundleRelPath}
-          vaultClient={vaultClient}
-          pages={pages}
-          activePageId={activePageId}
-          toolConfig={toolConfig}
-          onActivePageChange={setActivePageId}
-          onUpdatePageStrokes={handleUpdatePageStrokes}
-          onUpdatePageTemplate={() => {
-            // Pinned PDF pages have fixed PDF backgrounds.
-          }}
-          onAddPageBlock={handleAddPageBlock}
-          onUpdatePageBlock={handleUpdatePageBlock}
-          onRemovePageBlock={handleRemovePageBlock}
-          onRequestSelectTool={() => setActiveTool("select")}
-          renderPdfBackground={renderPdfBackground}
-        />
       )}
+
+      <div className="notebook-body">
+        {loading && pages.length === 0 ? (
+          <div className="surface-placeholder">
+            <p>Loading PDF...</p>
+          </div>
+        ) : (
+          <NotebookView
+            bundleRelPath={bundleRelPath}
+            vaultClient={vaultClient}
+            pages={pages}
+            activePageId={activePageId}
+            toolConfig={toolConfig}
+            onActivePageChange={setActivePageId}
+            onUpdatePageStrokes={handleUpdatePageStrokes}
+            onUpdatePageTemplate={() => {
+              // Pinned PDF pages have fixed PDF backgrounds.
+            }}
+            onAddPageBlock={handleAddPageBlock}
+            onUpdatePageBlock={handleUpdatePageBlock}
+            onRemovePageBlock={handleRemovePageBlock}
+            onRequestSelectTool={() => setActiveTool("select")}
+            renderPdfBackground={renderPdfBackground}
+          />
+        )}
+      </div>
     </div>
   );
 }

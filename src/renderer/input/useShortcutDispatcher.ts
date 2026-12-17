@@ -1,4 +1,6 @@
 import { useEffect, useRef } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { isTauriRuntime } from "../../adapters/tauri/settingsClient";
 import {
   type ActionId,
   INITIAL_MOMENTARY_HOLD_STATE,
@@ -33,8 +35,25 @@ const activeHandlers: DocumentShortcutHandlers = {};
 let activeDispatcherSubscribers = 0;
 let holdState: MomentaryToolHoldState = INITIAL_MOMENTARY_HOLD_STATE;
 const activeStylusButtons = new Set<number>();
+const nativeStylusButtons = new Set<number>();
+const bitmaskSideButtons = new Set<number>();
+const lastOneShotPressAt = new Map<number, number>();
 let suppressContextMenuUntil = 0;
+let lastPenActivityAt = 0;
 let listenersAttached = false;
+let nativeListenerGeneration = 0;
+let unlistenNativeStylus: (() => void) | null = null;
+
+const PEN_ACTIVITY_WINDOW_MS = 800;
+const ONE_SHOT_DEDUPE_MS = 40;
+
+function isLikelyStylusEvent(pointerType: string): boolean {
+  if (pointerType === "pen") {
+    lastPenActivityAt = Date.now();
+    return true;
+  }
+  return lastPenActivityAt > 0 && Date.now() - lastPenActivityAt <= PEN_ACTIVITY_WINDOW_MS;
+}
 
 const DIRECT_TOOL_ACTIONS: Readonly<Partial<Record<ActionId, MomentaryHoldTarget>>> = {
   "tool.select": "select",
@@ -86,6 +105,8 @@ export function executeShortcutAction(actionId: ActionId): boolean {
 
 function restoreAnyActiveHold(): void {
   activeStylusButtons.clear();
+  nativeStylusButtons.clear();
+  bitmaskSideButtons.clear();
   const currentHold = holdState.activeHold;
   if (currentHold) {
     holdState = INITIAL_MOMENTARY_HOLD_STATE;
@@ -161,24 +182,35 @@ function handleGlobalKeyUp(event: KeyboardEvent): void {
   }
 }
 
-function pressStylusButton(button: number, event: PointerEvent): void {
-  if (button <= 0 || activeStylusButtons.has(button)) {
+function pressStylusButton(button: number, event?: Event): void {
+  if (button <= 0) {
     return;
   }
-  activeStylusButtons.add(button);
 
   const buttonCode = formatStylusButtonCode(button);
   const { shortcuts, tabletBindings } = useSettingsStore.getState().settings;
   const activeDeviceId = useTabletStore.getState().profiles[0]?.deviceId ?? null;
-  const resolved = resolveTabletButtonAction(
-    activeDeviceId,
-    buttonCode,
-    tabletBindings,
-    shortcuts,
-  );
+  const resolved = resolveTabletButtonAction(activeDeviceId, buttonCode, tabletBindings, shortcuts);
 
   if (!resolved || resolved.kind !== "action") {
     return;
+  }
+
+  const def = getActionDefinition(resolved.actionId);
+  if (def.momentaryTool) {
+    if (activeStylusButtons.has(button)) {
+      return;
+    }
+    activeStylusButtons.add(button);
+  } else {
+    // One-shot actions (Undo, Redo, tool switches, zoom) should never get stuck if a release
+    // event is dropped on Wayland; dedupe rapid duplicate native+DOM presses instead.
+    const now = Date.now();
+    const last = lastOneShotPressAt.get(button) ?? 0;
+    if (now - last < ONE_SHOT_DEDUPE_MS) {
+      return;
+    }
+    lastOneShotPressAt.set(button, now);
   }
 
   if (button === 2) {
@@ -186,8 +218,9 @@ function pressStylusButton(button: number, event: PointerEvent): void {
   }
 
   const handled = triggerActionPress(resolved.actionId, buttonCode, false);
-  if (handled) {
+  if (handled && event) {
     event.preventDefault();
+    event.stopPropagation();
   }
 }
 
@@ -208,7 +241,7 @@ function handleGlobalPointerDown(event: PointerEvent): void {
   if (useSettingsStore.getState().modalOpen) {
     return;
   }
-  if (event.pointerType !== "pen") {
+  if (!isLikelyStylusEvent(event.pointerType)) {
     return;
   }
 
@@ -226,37 +259,76 @@ function handleGlobalPointerMove(event: PointerEvent): void {
   if (useSettingsStore.getState().modalOpen) {
     return;
   }
-  if (event.pointerType !== "pen" || typeof event.buttons !== "number") {
+  if (!isLikelyStylusEvent(event.pointerType) || typeof event.buttons !== "number") {
     return;
   }
 
   const currentSideButtons = new Set(extractStylusSideButtonsFromBitmask(event.buttons));
   for (const btn of currentSideButtons) {
-    if (!activeStylusButtons.has(btn)) {
+    if (!bitmaskSideButtons.has(btn)) {
+      bitmaskSideButtons.add(btn);
       pressStylusButton(btn, event);
     }
   }
-  for (const btn of [...activeStylusButtons]) {
+  for (const btn of [...bitmaskSideButtons]) {
     if (!currentSideButtons.has(btn)) {
+      bitmaskSideButtons.delete(btn);
+      if (!nativeStylusButtons.has(btn)) {
+        releaseStylusButton(btn);
+      }
+    }
+  }
+  for (const btn of [...activeStylusButtons]) {
+    if (!currentSideButtons.has(btn) && !nativeStylusButtons.has(btn)) {
       releaseStylusButton(btn);
     }
   }
 }
 
 function handleGlobalPointerUp(event: PointerEvent): void {
-  if (event.pointerType !== "pen") {
+  if (!isLikelyStylusEvent(event.pointerType) && activeStylusButtons.size === 0) {
     return;
   }
-  if (event.button > 0) {
+  if (event.button > 0 && !nativeStylusButtons.has(event.button)) {
     releaseStylusButton(event.button);
   }
   if (typeof event.buttons === "number") {
     const stillPressed = new Set(extractStylusSideButtonsFromBitmask(event.buttons));
-    for (const btn of [...activeStylusButtons]) {
+    for (const btn of [...bitmaskSideButtons]) {
       if (!stillPressed.has(btn)) {
+        bitmaskSideButtons.delete(btn);
+      }
+    }
+    for (const btn of [...activeStylusButtons]) {
+      if (!stillPressed.has(btn) && !nativeStylusButtons.has(btn)) {
         releaseStylusButton(btn);
       }
     }
+  }
+}
+
+function handleGlobalMouseDown(event: MouseEvent): void {
+  if (useSettingsStore.getState().modalOpen) {
+    return;
+  }
+  // In the native desktop runtime, Linux GTK3 event_bridge distinguishes stylus vs mouse
+  // hardware devices directly, so we must not hijack real mouse right-clicks after pen use.
+  if (isTauriRuntime()) {
+    return;
+  }
+  if (event.button <= 0 || !isLikelyStylusEvent("mouse")) {
+    return;
+  }
+  pressStylusButton(event.button, event);
+}
+
+function handleGlobalMouseUp(event: MouseEvent): void {
+  if (
+    event.button > 0 &&
+    activeStylusButtons.has(event.button) &&
+    !nativeStylusButtons.has(event.button)
+  ) {
+    releaseStylusButton(event.button);
   }
 }
 
@@ -276,8 +348,33 @@ function attachGlobalListeners(): void {
   window.addEventListener("pointerdown", handleGlobalPointerDown, { capture: true });
   window.addEventListener("pointermove", handleGlobalPointerMove, { capture: true });
   window.addEventListener("pointerup", handleGlobalPointerUp, { capture: true });
+  window.addEventListener("mousedown", handleGlobalMouseDown, { capture: true });
+  window.addEventListener("mouseup", handleGlobalMouseUp, { capture: true });
   window.addEventListener("contextmenu", handleGlobalContextMenu, { capture: true });
   window.addEventListener("blur", restoreAnyActiveHold);
+
+  if (isTauriRuntime()) {
+    const gen = ++nativeListenerGeneration;
+    void listen<{ button: number; pressed: boolean }>("tablet:stylus-button", (event) => {
+      if (useSettingsStore.getState().modalOpen) {
+        return;
+      }
+      const { button, pressed } = event.payload;
+      if (pressed) {
+        nativeStylusButtons.add(button);
+        pressStylusButton(button);
+      } else {
+        nativeStylusButtons.delete(button);
+        releaseStylusButton(button);
+      }
+    }).then((unlisten) => {
+      if (!listenersAttached || gen !== nativeListenerGeneration) {
+        unlisten();
+      } else {
+        unlistenNativeStylus = unlisten;
+      }
+    });
+  }
 }
 
 function detachGlobalListeners(): void {
@@ -285,11 +382,16 @@ function detachGlobalListeners(): void {
     return;
   }
   listenersAttached = false;
+  nativeListenerGeneration += 1;
+  unlistenNativeStylus?.();
+  unlistenNativeStylus = null;
   window.removeEventListener("keydown", handleGlobalKeyDown);
   window.removeEventListener("keyup", handleGlobalKeyUp);
   window.removeEventListener("pointerdown", handleGlobalPointerDown, { capture: true });
   window.removeEventListener("pointermove", handleGlobalPointerMove, { capture: true });
   window.removeEventListener("pointerup", handleGlobalPointerUp, { capture: true });
+  window.removeEventListener("mousedown", handleGlobalMouseDown, { capture: true });
+  window.removeEventListener("mouseup", handleGlobalMouseUp, { capture: true });
   window.removeEventListener("contextmenu", handleGlobalContextMenu, { capture: true });
   window.removeEventListener("blur", restoreAnyActiveHold);
   restoreAnyActiveHold();

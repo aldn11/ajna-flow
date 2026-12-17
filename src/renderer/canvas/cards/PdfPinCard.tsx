@@ -30,6 +30,7 @@ export function PdfPinCardView({
   onDragStart,
   onResizeStart,
   onPortDragStart,
+  onStartConnect,
   onDetachStrokes,
   onContextMenu,
   onDelete,
@@ -88,6 +89,7 @@ export function PdfPinCardView({
       onDragStart={onDragStart}
       onResizeStart={onResizeStart}
       onPortDragStart={onPortDragStart}
+      onStartConnect={onStartConnect}
       onDetachStrokes={onDetachStrokes}
       onContextMenu={onContextMenu}
       onDelete={onDelete}
@@ -105,7 +107,7 @@ export function PdfPinCardView({
               pageNumber={1}
               width={previewW}
               height={previewH}
-              zoom={1}
+              zoom={0.45}
               className="pdf-card-thumb-canvas"
             />
           ) : (

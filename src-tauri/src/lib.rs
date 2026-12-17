@@ -1,3 +1,4 @@
+pub mod audio;
 pub mod commands;
 pub mod settings;
 pub mod tablet;
@@ -57,9 +58,21 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .manage(app_state)
+        .setup(|app| {
+            tablet::event_bridge::install_linux_stylus_bridge(app);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::load_settings,
             commands::save_settings,
+            commands::read_omarchy_theme,
+            commands::audio::audio_play,
+            commands::audio::audio_pause,
+            commands::audio::audio_resume,
+            commands::audio::audio_seek,
+            commands::audio::audio_set_rate,
+            commands::audio::audio_stop,
+            commands::audio::audio_status,
             commands::tablet::detect_tablets,
             commands::vault::vault_open,
             commands::vault::vault_list_tree,

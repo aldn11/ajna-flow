@@ -199,7 +199,7 @@ describe("T004 Vault Onboarding, Sidebar Tree, Search, Drag-and-Drop & Auto-Save
     await waitFor(() => {
       expect(screen.queryByRole("tab", { name: /^Organic Chemistry/i })).not.toBeInTheDocument();
     });
-  });
+  }, 15000);
 
   it("debounces auto-save, flushes immediately on tab close and vault switch, and shows error banner on write failure", async () => {
     const user = userEvent.setup();

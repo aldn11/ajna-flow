@@ -1,4 +1,12 @@
-import { type ChangeEvent, type DragEvent, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type DragEvent,
+  type FormEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   BookOpen,
   ChevronDown,
@@ -15,6 +23,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { createDefaultDialogClient } from "../../adapters/tauri/dialogClient";
+import { isTauriRuntime } from "../../adapters/tauri/settingsClient";
 import { type VaultClient } from "../../adapters/tauri/vaultClient";
 import {
   DEFAULT_NOTEBOOK_COVER,
@@ -28,7 +38,7 @@ import {
   getCoverPresetById,
 } from "../../domain";
 import { useAssetUrl } from "../../renderer/canvas/useAssetUrl";
-import { inspectPdfBytes } from "../../renderer/pdf/pdfEngine";
+import { inspectPdfBytes, loadPdfDocument } from "../../renderer/pdf/pdfEngine";
 import { CreateNotebookDialog } from "../notebook/CreateNotebookDialog";
 import { useTabsStore } from "../stores/tabsStore";
 import { useToastStore } from "../stores/toastStore";
@@ -219,6 +229,72 @@ export function VaultSidebar({ vaultClient }: VaultSidebarProps) {
 
   const triggerImportPdfAsNotebook = (parentRelPath: string) => {
     pdfImportTargetRef.current = parentRelPath;
+    if (isTauriRuntime()) {
+      void (async () => {
+        const dialog = createDefaultDialogClient();
+        const paths = dialog.pickFiles
+          ? await dialog.pickFiles({
+              title: "Import PDF as Notebook",
+              multiple: false,
+              filters: [{ name: "PDF Documents", extensions: ["pdf"] }],
+            })
+          : [];
+        const sourcePath = paths[0];
+        if (!sourcePath) return;
+
+        const fileName = sourcePath.split(/[/\\]/).pop()?.trim() || "Imported.pdf";
+        const baseName = fileName.replace(/\.pdf$/i, "").trim() || "Imported PDF";
+
+        try {
+          const created = await vaultClient.createDocument({
+            parentRelPath,
+            name: baseName,
+            kind: "notebook",
+            cover: DEFAULT_NOTEBOOK_COVER,
+            defaultTemplate: DEFAULT_PAPER_TEMPLATE,
+          });
+          if (created.kind !== "document") {
+            throw new Error("Expected created Notebook entry.");
+          }
+
+          const asset = await vaultClient.importAsset(created.relPath, {
+            originalName: fileName,
+            mimeType: "application/pdf",
+            source: { kind: "filePath", sourcePath },
+          });
+
+          const url = await vaultClient.resolveAssetUrl(created.relPath, asset.relativePath);
+          let pageSpecs = [{ pageNumber: 1, width: 794, height: 1123 }];
+          try {
+            const handle = await loadPdfDocument({ kind: "url", url });
+            try {
+              pageSpecs = await handle.getPageSpecs();
+            } finally {
+              await handle.destroy();
+            }
+          } catch {
+            // Fallback single page spec
+          }
+
+          const loaded = await vaultClient.loadDocument(created.relPath);
+          if (loaded.kind === "notebook") {
+            const pdfPages = createPdfNotebookPages(asset.id, asset.relativePath, pageSpecs);
+            await vaultClient.saveDocument(created.relPath, {
+              ...loaded,
+              pages: pdfPages,
+              updatedAt: new Date().toISOString(),
+            });
+          }
+
+          await refreshTree(vaultClient);
+          await openDocument(created, vaultClient);
+          pushToast("info", `Imported "${baseName}" (${pageSpecs.length} pages).`);
+        } catch (error) {
+          pushToast("error", formatVaultError(error, `Failed to import PDF "${fileName}".`));
+        }
+      })();
+      return;
+    }
     pdfImportInputRef.current?.click();
   };
 
@@ -233,7 +309,8 @@ export function VaultSidebar({ vaultClient }: VaultSidebarProps) {
     const baseName = file.name.replace(/\.pdf$/i, "").trim() || "Imported PDF";
 
     try {
-      const buffer = typeof file.arrayBuffer === "function" ? await file.arrayBuffer() : new ArrayBuffer(0);
+      const buffer =
+        typeof file.arrayBuffer === "function" ? await file.arrayBuffer() : new ArrayBuffer(0);
       const uint8 = new Uint8Array(buffer);
       const pageSpecs = await inspectPdfBytes(uint8);
 

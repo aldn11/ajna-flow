@@ -73,7 +73,14 @@ describe("stroke-card auto-anchoring domain", () => {
 
   it("picks the single card with greatest overlap length and breaks equal ties chronologically", () => {
     const cardA = createTextCard({ id: "card-a", x: 0, y: 0, width: 120, height: 100, zIndex: 1 });
-    const cardB = createTextCard({ id: "card-b", x: 140, y: 0, width: 120, height: 100, zIndex: 2 });
+    const cardB = createTextCard({
+      id: "card-b",
+      x: 140,
+      y: 0,
+      width: 120,
+      height: 100,
+      zIndex: 2,
+    });
 
     // Overlap: 30px inside cardA (x: 90..120), 80px inside cardB (x: 140..220) -> cardB wins
     const moreInB = [pt(90, 50), pt(220, 50)];

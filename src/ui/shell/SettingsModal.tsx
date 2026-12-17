@@ -1,5 +1,5 @@
 import { type ComponentType, useEffect, useState } from "react";
-import { Folder, FolderOpen, Keyboard, Moon, Palette, Sun, X } from "lucide-react";
+import { Folder, FolderOpen, Keyboard, Palette, RefreshCw, X } from "lucide-react";
 import { type DialogClient } from "../../adapters/tauri/dialogClient";
 import { type SettingsClient } from "../../adapters/tauri/settingsClient";
 import { type TabletClient } from "../../adapters/tauri/tabletClient";
@@ -27,6 +27,58 @@ const NAV_ITEMS: ReadonlyArray<{
   { id: "shortcuts", label: "Shortcuts & Tablet", Icon: Keyboard },
 ];
 
+interface ThemeCardOption {
+  id: ThemeMode;
+  label: string;
+  subtitle: string;
+  swatches: [string, string, string];
+}
+
+const BUILTIN_THEME_OPTIONS: readonly ThemeCardOption[] = [
+  {
+    id: "dark",
+    label: "Dark Mode",
+    subtitle: "Default slate dark",
+    swatches: ["#111317", "#1b1f27", "#7c8cf8"],
+  },
+  {
+    id: "light",
+    label: "Light Mode",
+    subtitle: "Crisp daylight",
+    swatches: ["#f7f8fa", "#ffffff", "#4f46e5"],
+  },
+  {
+    id: "matrix",
+    label: "Matrix",
+    subtitle: "Neon phosphor green",
+    swatches: ["#040a06", "#0b1b10", "#00ff66"],
+  },
+  {
+    id: "sakura",
+    label: "Sakura",
+    subtitle: "Soft cherry blossom",
+    swatches: ["#fff6f8", "#fcebf0", "#d94877"],
+  },
+  {
+    id: "dracula",
+    label: "Dracula",
+    subtitle: "Classic midnight violet",
+    swatches: ["#282a36", "#363949", "#bd93f9"],
+  },
+  {
+    id: "nord",
+    label: "Nord",
+    subtitle: "Arctic frost blue",
+    swatches: ["#2e3440", "#3b4252", "#88c0d0"],
+  },
+  {
+    id: "gruvbox",
+    label: "Gruvbox",
+    subtitle: "Warm retro amber",
+    swatches: ["#1d2021", "#32302f", "#fabd2f"],
+  },
+];
+
 export function SettingsModal({
   settingsClient,
   vaultClient,
@@ -36,13 +88,16 @@ export function SettingsModal({
   const modalOpen = useSettingsStore((state) => state.modalOpen);
   const activeSection = useSettingsStore((state) => state.activeSection);
   const settings = useSettingsStore((state) => state.settings);
+  const omarchyTheme = useSettingsStore((state) => state.omarchyTheme);
   const closeModal = useSettingsStore((state) => state.closeModal);
   const setActiveSection = useSettingsStore((state) => state.setActiveSection);
   const setTheme = useSettingsStore((state) => state.setTheme);
+  const refreshOmarchyTheme = useSettingsStore((state) => state.refreshOmarchyTheme);
   const openOrCreateVault = useVaultStore((state) => state.openOrCreateVault);
   const pushToast = useToastStore((state) => state.pushToast);
 
   const [switchingVault, setSwitchingVault] = useState(false);
+  const [refreshingOmarchy, setRefreshingOmarchy] = useState(false);
 
   useEffect(() => {
     if (!modalOpen) {
@@ -72,6 +127,24 @@ export function SettingsModal({
       pushToast("error", "Failed to save theme preference.");
     }
   };
+
+  const handleRefreshOmarchy = async () => {
+    setRefreshingOmarchy(true);
+    try {
+      const detected = await refreshOmarchyTheme(settingsClient);
+      if (detected) {
+        pushToast("info", `Synced Omarchy theme: ${detected.name}.`);
+      } else {
+        pushToast("warning", "No active Omarchy theme found on disk.");
+      }
+    } finally {
+      setRefreshingOmarchy(false);
+    }
+  };
+
+  const omarchySwatches: [string, string, string] = omarchyTheme
+    ? [omarchyTheme.background, omarchyTheme.lighterBackground, omarchyTheme.accent]
+    : ["#090909", "#1a1a1a", "#8d8d8d"];
 
   const handleSwitchVault = async () => {
     const selected = await dialogClient.pickDirectory("Switch Vault");
@@ -140,22 +213,71 @@ export function SettingsModal({
                   <button
                     type="button"
                     className="theme-card"
-                    aria-pressed={settings.theme === "dark"}
-                    onClick={() => void handleSelectTheme("dark")}
+                    aria-label="Omarchy System"
+                    aria-pressed={settings.theme === "omarchy"}
+                    onClick={() => void handleSelectTheme("omarchy")}
                   >
-                    <Moon size={18} aria-hidden="true" />
-                    <span>Dark Mode</span>
+                    <span className="theme-swatches" aria-hidden="true">
+                      {omarchySwatches.map((hex, i) => (
+                        <span
+                          key={i}
+                          className="theme-swatch-dot"
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </span>
+                    <span className="theme-card-copy">
+                      <span className="theme-card-title">Omarchy System</span>
+                      <span className="theme-card-subtitle">
+                        {omarchyTheme ? `Live: ${omarchyTheme.name}` : "Follows Omarchy theme"}
+                      </span>
+                    </span>
                   </button>
-                  <button
-                    type="button"
-                    className="theme-card"
-                    aria-pressed={settings.theme === "light"}
-                    onClick={() => void handleSelectTheme("light")}
-                  >
-                    <Sun size={18} aria-hidden="true" />
-                    <span>Light Mode</span>
-                  </button>
+
+                  {BUILTIN_THEME_OPTIONS.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      className="theme-card"
+                      aria-label={option.label}
+                      aria-pressed={settings.theme === option.id}
+                      onClick={() => void handleSelectTheme(option.id)}
+                    >
+                      <span className="theme-swatches" aria-hidden="true">
+                        {option.swatches.map((hex, i) => (
+                          <span
+                            key={i}
+                            className="theme-swatch-dot"
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                      </span>
+                      <span className="theme-card-copy">
+                        <span className="theme-card-title">{option.label}</span>
+                        <span className="theme-card-subtitle">{option.subtitle}</span>
+                      </span>
+                    </button>
+                  ))}
                 </div>
+
+                {settings.theme === "omarchy" && (
+                  <div className="omarchy-theme-sync-row">
+                    <span className="settings-description">
+                      {omarchyTheme
+                        ? `Active Omarchy palette: ${omarchyTheme.name} (${omarchyTheme.mode}). Updates automatically when you refocus the window.`
+                        : "Omarchy theme file not detected; using default dark fallback."}
+                    </span>
+                    <button
+                      type="button"
+                      className="vault-mini-button"
+                      disabled={refreshingOmarchy}
+                      onClick={() => void handleRefreshOmarchy()}
+                    >
+                      <RefreshCw size={12} aria-hidden="true" />
+                      <span>{refreshingOmarchy ? "Syncing..." : "Sync Now"}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -182,10 +304,7 @@ export function SettingsModal({
             )}
 
             {activeSection === "shortcuts" && (
-              <ShortcutsAndTabletTab
-                settingsClient={settingsClient}
-                tabletClient={tabletClient}
-              />
+              <ShortcutsAndTabletTab settingsClient={settingsClient} tabletClient={tabletClient} />
             )}
           </section>
         </div>

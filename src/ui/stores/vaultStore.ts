@@ -113,7 +113,18 @@ function clearAllTimers(): void {
 
 export function formatVaultError(error: unknown, fallback: string): string {
   if (isVaultErrorPayload(error)) {
-    return error.message;
+    switch (error.code) {
+      case "SERIALIZE_FAILED":
+        return "Document data is corrupted or unreadable JSON.";
+      case "UNSUPPORTED_SCHEMA_VERSION":
+        return `This Document was created by a newer version of Ajna-Flow (${error.message}).`;
+      case "INVALID_DOCUMENT":
+        return `Document data is invalid (${error.message}).`;
+      case "NOT_FOUND":
+        return `Missing file or Asset (${error.message}).`;
+      default:
+        return error.message;
+    }
   }
   if (error instanceof Error && error.message.length > 0) {
     return error.message;

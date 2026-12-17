@@ -288,7 +288,28 @@ export function computeConnectorGeometry(
 }
 
 /**
+ * Chooses the cleanest facing AnchorSides when connecting `fromCard` to `toCard`.
+ */
+export function chooseBestConnectorSides(
+  fromCard: CardRect,
+  toCard: CardRect,
+): { fromSide: AnchorSide; toSide: AnchorSide } {
+  const fromCx = fromCard.x + fromCard.width / 2;
+  const fromCy = fromCard.y + fromCard.height / 2;
+  const toCx = toCard.x + toCard.width / 2;
+  const toCy = toCard.y + toCard.height / 2;
+  const dx = toCx - fromCx;
+  const dy = toCy - fromCy;
+
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    return dx >= 0 ? { fromSide: "right", toSide: "left" } : { fromSide: "left", toSide: "right" };
+  }
+  return dy >= 0 ? { fromSide: "bottom", toSide: "top" } : { fromSide: "top", toSide: "bottom" };
+}
+
+/**
  * Finds the nearest edge port on any other Card within `maxDistance` world pixels.
+ * If the pointer is dropped anywhere inside another Card's body, snaps to that Card's closest edge port.
  */
 export function findNearestPort(
   worldPt: Point2D,
@@ -307,5 +328,42 @@ export function findNearestPort(
       }
     }
   }
-  return best;
+  if (best) {
+    return best;
+  }
+
+  // Fallback: if worldPt lies inside another Card's bounding box, snap to its closest edge port
+  let hitCard: CanvasCard | null = null;
+  for (const card of cards) {
+    if (card.id === excludeCardId) continue;
+    if (
+      worldPt.x >= card.x &&
+      worldPt.x <= card.x + card.width &&
+      worldPt.y >= card.y &&
+      worldPt.y <= card.y + card.height
+    ) {
+      if (!hitCard || card.zIndex >= hitCard.zIndex) {
+        hitCard = card;
+      }
+    }
+  }
+
+  if (!hitCard) {
+    return null;
+  }
+
+  let closestSide: AnchorSide = "left";
+  let closestPoint = getCardPortPoint(hitCard, "left");
+  let closestDist = Number.POSITIVE_INFINITY;
+  for (const side of ANCHOR_SIDES) {
+    const point = getCardPortPoint(hitCard, side);
+    const distance = Math.hypot(worldPt.x - point.x, worldPt.y - point.y);
+    if (distance < closestDist) {
+      closestDist = distance;
+      closestSide = side;
+      closestPoint = point;
+    }
+  }
+
+  return { cardId: hitCard.id, side: closestSide, point: closestPoint, distance: closestDist };
 }

@@ -1,4 +1,43 @@
-export type ThemeMode = "dark" | "light";
+export type ThemeMode =
+  "dark" | "light" | "omarchy" | "matrix" | "sakura" | "dracula" | "nord" | "gruvbox";
+
+export const THEME_MODES: readonly ThemeMode[] = [
+  "dark",
+  "light",
+  "omarchy",
+  "matrix",
+  "sakura",
+  "dracula",
+  "nord",
+  "gruvbox",
+];
+
+export interface OmarchyThemePalette {
+  name: string;
+  mode: "dark" | "light";
+  background: string;
+  darkBackground: string;
+  lighterBackground: string;
+  foreground: string;
+  muted: string;
+  accent: string;
+  selection: string;
+  red: string;
+  yellow: string;
+}
+
+export function getThemeSurfaceTone(
+  theme: ThemeMode,
+  omarchyTheme?: OmarchyThemePalette | null,
+): "dark" | "light" {
+  if (theme === "light" || theme === "sakura") {
+    return "light";
+  }
+  if (theme === "omarchy") {
+    return omarchyTheme?.mode === "light" ? "light" : "dark";
+  }
+  return "dark";
+}
 
 export interface InkPresets {
   colorSwatches: string[];
@@ -47,7 +86,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function isThemeMode(value: unknown): value is ThemeMode {
-  return value === "dark" || value === "light";
+  return typeof value === "string" && (THEME_MODES as readonly string[]).includes(value);
 }
 
 function parseInkPresets(value: unknown): InkPresets {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { AlertTriangle, PenTool, Radio, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
-import { type SettingsClient } from "../../adapters/tauri/settingsClient";
+import { type SettingsClient, isTauriRuntime } from "../../adapters/tauri/settingsClient";
 import { type TabletClient } from "../../adapters/tauri/tabletClient";
 import {
   ACTION_REGISTRY,
@@ -70,10 +71,7 @@ export function ShortcutsAndTabletTab({
     [settings.shortcuts],
   );
 
-  const conflicts = useMemo(
-    () => findShortcutConflicts(effectiveShortcuts),
-    [effectiveShortcuts],
-  );
+  const conflicts = useMemo(() => findShortcutConflicts(effectiveShortcuts), [effectiveShortcuts]);
 
   const activeDeviceBindings = useMemo(
     () => settings.tabletBindings[selectedDeviceId] ?? {},
@@ -195,32 +193,47 @@ export function ShortcutsAndTabletTab({
       }
     };
 
-    const captureButton = (button: number, event: PointerEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
+    const captureButton = (button: number, event?: Event) => {
+      event?.preventDefault();
+      event?.stopPropagation();
 
       const capturedCode = formatStylusButtonCode(button);
       setCapturingStylusButton(false);
       setLastCapturedButtonCode(capturedCode);
-      setExtraCapturedCodes((prev) => (prev.includes(capturedCode) ? prev : [...prev, capturedCode]));
+      setExtraCapturedCodes((prev) =>
+        prev.includes(capturedCode) ? prev : [...prev, capturedCode],
+      );
     };
 
+    let lastPenHoverAt = 0;
+
     const handlePointerDown = (event: PointerEvent) => {
-      if (event.pointerType !== "pen") {
+      const isRecentPen =
+        event.pointerType === "pen" || (lastPenHoverAt > 0 && Date.now() - lastPenHoverAt <= 800);
+      if (!isRecentPen) {
         return;
+      }
+      if (event.pointerType === "pen") {
+        lastPenHoverAt = Date.now();
       }
       if (event.button > 0) {
         captureButton(event.button, event);
         return;
       }
-      const sideButtons = extractStylusSideButtonsFromBitmask(event.buttons ?? 0);
-      if (sideButtons[0] !== undefined) {
-        captureButton(sideButtons[0], event);
+      if (event.pointerType === "pen") {
+        const sideButtons = extractStylusSideButtonsFromBitmask(event.buttons ?? 0);
+        if (sideButtons[0] !== undefined) {
+          captureButton(sideButtons[0], event);
+        }
       }
     };
 
     const handlePointerMove = (event: PointerEvent) => {
-      if (event.pointerType !== "pen" || typeof event.buttons !== "number") {
+      if (event.pointerType !== "pen") {
+        return;
+      }
+      lastPenHoverAt = Date.now();
+      if (typeof event.buttons !== "number") {
         return;
       }
       const sideButtons = extractStylusSideButtonsFromBitmask(event.buttons);
@@ -234,11 +247,29 @@ export function ShortcutsAndTabletTab({
       event.stopPropagation();
     };
 
+    let disposed = false;
+    let unlistenNative: (() => void) | null = null;
+    if (isTauriRuntime()) {
+      void listen<{ button: number; pressed: boolean }>("tablet:stylus-button", (event) => {
+        if (event.payload.pressed && event.payload.button > 0) {
+          captureButton(event.payload.button);
+        }
+      }).then((unlisten) => {
+        if (disposed) {
+          unlisten();
+        } else {
+          unlistenNative = unlisten;
+        }
+      });
+    }
+
     window.addEventListener("keydown", handleKeyDown, { capture: true });
     window.addEventListener("pointerdown", handlePointerDown, { capture: true });
     window.addEventListener("pointermove", handlePointerMove, { capture: true });
     window.addEventListener("contextmenu", handleContextMenu, { capture: true });
     return () => {
+      disposed = true;
+      unlistenNative?.();
       window.removeEventListener("keydown", handleKeyDown, { capture: true });
       window.removeEventListener("pointerdown", handlePointerDown, { capture: true });
       window.removeEventListener("pointermove", handlePointerMove, { capture: true });
@@ -289,8 +320,7 @@ export function ShortcutsAndTabletTab({
           <ul className="tablet-profile-list">
             {profiles.map((profile) => (
               <li key={profile.deviceId} className="tablet-profile-item">
-                <strong>{profile.name}</strong> ({profile.deviceId})
-                {" — "}
+                <strong>{profile.name}</strong> ({profile.deviceId}){" — "}
                 {profile.stylusButtonCount} stylus{" "}
                 {profile.stylusButtonCount === 1 ? "button" : "buttons"}
                 {profile.padButtonCount > 0
@@ -486,11 +516,7 @@ export function ShortcutsAndTabletTab({
               Click any shortcut field and press a key chord (e.g., Ctrl+Z) to rebind it.
             </p>
           </div>
-          <button
-            type="button"
-            className="vault-mini-button"
-            onClick={handleResetAllShortcuts}
-          >
+          <button type="button" className="vault-mini-button" onClick={handleResetAllShortcuts}>
             <RotateCcw size={13} aria-hidden="true" />
             <span>Reset Defaults</span>
           </button>
@@ -513,9 +539,7 @@ export function ShortcutsAndTabletTab({
                       <AlertTriangle size={12} aria-hidden="true" />
                       <span>
                         Conflicts with{" "}
-                        {otherConflicts
-                          .map((id) => getActionDefinition(id).label)
-                          .join(", ")}
+                        {otherConflicts.map((id) => getActionDefinition(id).label).join(", ")}
                       </span>
                     </span>
                   )}

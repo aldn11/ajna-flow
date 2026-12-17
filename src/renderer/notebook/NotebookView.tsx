@@ -8,14 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  ImagePlus,
-  Minus,
-  Plus,
-  RotateCcw,
-  Trash2,
-  Type,
-} from "lucide-react";
+import { ImagePlus, Minus, Plus, RotateCcw, Trash2, Type } from "lucide-react";
 import { type VaultClient } from "../../adapters/tauri/vaultClient";
 import {
   type ImagePageBlock,
@@ -399,11 +392,32 @@ export function NotebookView({
   );
 
   const isSelectMode = toolConfig.tool === "select";
+  const pagesRef = useRef(pages);
+  pagesRef.current = pages;
+  const onActivePageChangeRef = useRef(onActivePageChange);
+  onActivePageChangeRef.current = onActivePageChange;
+  const pageIdsKey = useMemo(() => pages.map((p) => p.id).join("|"), [pages]);
 
-  // Keep visible window updated via IntersectionObserver (with ±1 buffer)
+  // Keep a bounded window in headless/test environments without IntersectionObserver
+  useEffect(() => {
+    if (typeof IntersectionObserver !== "undefined") {
+      return;
+    }
+    const activeIdx = Math.max(0, activePageId ? pages.findIndex((p) => p.id === activePageId) : 0);
+    const bounded = new Set<number>();
+    for (
+      let i = Math.max(0, activeIdx - 1);
+      i <= Math.min(pages.length - 1, activeIdx + 1);
+      i += 1
+    ) {
+      bounded.add(i);
+    }
+    setVisiblePageIndices(bounded);
+  }, [pages, activePageId]);
+
+  // Keep visible window updated via IntersectionObserver (recreated only when the page list changes)
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined") {
-      setVisiblePageIndices(new Set(pages.map((_, idx) => idx)));
       return;
     }
     const root = scrollContainerRef.current;
@@ -424,18 +438,22 @@ export function NotebookView({
           }
         }
         if (intersecting.size > 0) {
+          const currentPages = pagesRef.current;
+          const sorted = [...intersecting].sort((a, b) => a - b);
+          const firstVisible = sorted[0] ?? 0;
+          // Hard cap mounted pages (at most 5 around the viewport) so a tall container or
+          // rapid scroll on a 200+ page PDF can never mount hundreds of canvases at once.
+          const MAX_MOUNTED_WINDOW = 5;
           const expanded = new Set<number>();
-          let firstVisible = Number.POSITIVE_INFINITY;
-          for (const idx of intersecting) {
-            if (idx < firstVisible) firstVisible = idx;
-            expanded.add(idx);
-            if (idx - 1 >= 0) expanded.add(idx - 1);
-            if (idx + 1 < pages.length) expanded.add(idx + 1);
+          const startIdx = Math.max(0, firstVisible - 1);
+          const endIdx = Math.min(currentPages.length - 1, startIdx + MAX_MOUNTED_WINDOW - 1);
+          for (let i = startIdx; i <= endIdx; i += 1) {
+            expanded.add(i);
           }
           setVisiblePageIndices(expanded);
-          const firstPage = pages[firstVisible];
+          const firstPage = currentPages[firstVisible];
           if (firstPage) {
-            onActivePageChange(firstPage.id);
+            onActivePageChangeRef.current(firstPage.id);
           }
         }
       },
@@ -447,21 +465,19 @@ export function NotebookView({
     }
 
     return () => observer.disconnect();
-  }, [pages, onActivePageChange]);
+  }, [pageIdsKey]);
 
-  // Jump to requested page from ThumbnailSidebar
+  // Jump to requested page from ThumbnailSidebar, replacing the mounted window so RAM stays bounded
   useEffect(() => {
     if (!scrollToPageRequest) return;
     const el = pageRefs.current.get(scrollToPageRequest.pageId);
     const idx = pages.findIndex((p) => p.id === scrollToPageRequest.pageId);
     if (idx >= 0) {
-      setVisiblePageIndices((prev) => {
-        const next = new Set(prev);
-        next.add(idx);
-        if (idx - 1 >= 0) next.add(idx - 1);
-        if (idx + 1 < pages.length) next.add(idx + 1);
-        return next;
-      });
+      const bounded = new Set<number>();
+      bounded.add(idx);
+      if (idx - 1 >= 0) bounded.add(idx - 1);
+      if (idx + 1 < pages.length) bounded.add(idx + 1);
+      setVisiblePageIndices(bounded);
     }
     if (el && typeof el.scrollIntoView === "function") {
       el.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -477,7 +493,9 @@ export function NotebookView({
       if (!event.ctrlKey) return;
       event.preventDefault();
       const delta = event.deltaY < 0 ? 0.1 : -0.1;
-      setZoom((prev) => clamp(Number((prev + delta).toFixed(2)), MIN_NOTEBOOK_ZOOM, MAX_NOTEBOOK_ZOOM));
+      setZoom((prev) =>
+        clamp(Number((prev + delta).toFixed(2)), MIN_NOTEBOOK_ZOOM, MAX_NOTEBOOK_ZOOM),
+      );
     };
 
     container.addEventListener("wheel", handleWheel, { passive: false });
@@ -673,7 +691,9 @@ export function NotebookView({
           className="icon-button"
           aria-label="Zoom out"
           onClick={() =>
-            setZoom((prev) => clamp(Number((prev - ZOOM_STEP).toFixed(2)), MIN_NOTEBOOK_ZOOM, MAX_NOTEBOOK_ZOOM))
+            setZoom((prev) =>
+              clamp(Number((prev - ZOOM_STEP).toFixed(2)), MIN_NOTEBOOK_ZOOM, MAX_NOTEBOOK_ZOOM),
+            )
           }
         >
           <Minus size={14} aria-hidden="true" />
@@ -686,7 +706,9 @@ export function NotebookView({
           className="icon-button"
           aria-label="Zoom in"
           onClick={() =>
-            setZoom((prev) => clamp(Number((prev + ZOOM_STEP).toFixed(2)), MIN_NOTEBOOK_ZOOM, MAX_NOTEBOOK_ZOOM))
+            setZoom((prev) =>
+              clamp(Number((prev + ZOOM_STEP).toFixed(2)), MIN_NOTEBOOK_ZOOM, MAX_NOTEBOOK_ZOOM),
+            )
           }
         >
           <Plus size={14} aria-hidden="true" />
@@ -864,7 +886,8 @@ export function NotebookView({
                         renderPdfBackground(page, dims.width, dims.height, zoom)
                       ) : (
                         <div className="notebook-pdf-placeholder">
-                          PDF Page {page.background.kind === "pdf" ? page.background.pdfPageNumber : 1}
+                          PDF Page{" "}
+                          {page.background.kind === "pdf" ? page.background.pdfPageNumber : 1}
                         </div>
                       )}
 
@@ -881,8 +904,7 @@ export function NotebookView({
                       >
                         {page.blocks.map((block) => {
                           const isSelected =
-                            selectedBlock?.pageId === page.id &&
-                            selectedBlock.blockId === block.id;
+                            selectedBlock?.pageId === page.id && selectedBlock.blockId === block.id;
                           const displayBlock =
                             blockPreview &&
                             blockPreview.pageId === page.id &&
@@ -904,7 +926,9 @@ export function NotebookView({
                                 editing={editingBlockId === block.id}
                                 interactive={isSelectMode}
                                 textColor={palette.textColor}
-                                onSelect={() => setSelectedBlock({ pageId: page.id, blockId: block.id })}
+                                onSelect={() =>
+                                  setSelectedBlock({ pageId: page.id, blockId: block.id })
+                                }
                                 onStartEdit={() => {
                                   setSelectedBlock({ pageId: page.id, blockId: block.id });
                                   setEditingBlockId(block.id);
@@ -939,7 +963,9 @@ export function NotebookView({
                               vaultClient={vaultClient}
                               selected={isSelected}
                               interactive={isSelectMode}
-                              onSelect={() => setSelectedBlock({ pageId: page.id, blockId: block.id })}
+                              onSelect={() =>
+                                setSelectedBlock({ pageId: page.id, blockId: block.id })
+                              }
                               onDragStart={(e) => startBlockDrag(page.id, block, e)}
                               onResizeStart={(e) => startBlockResize(page.id, block, e)}
                               onDelete={() => {

@@ -244,8 +244,18 @@ describe("CanvasView & CanvasDocumentHost integration", () => {
     fireEvent.click(screen.getByLabelText("Select"));
     const cardEl = document.querySelector(`[data-card-id="${card.id}"]`) as HTMLElement;
     expect(cardEl).toBeTruthy();
-    fireEvent.pointerDown(cardEl, { pointerId: 2, button: 0, clientX: card.x + 10, clientY: card.y + 10 });
-    fireEvent.pointerUp(cardEl, { pointerId: 2, button: 0, clientX: card.x + 10, clientY: card.y + 10 });
+    fireEvent.pointerDown(cardEl, {
+      pointerId: 2,
+      button: 0,
+      clientX: card.x + 10,
+      clientY: card.y + 10,
+    });
+    fireEvent.pointerUp(cardEl, {
+      pointerId: 2,
+      button: 0,
+      clientX: card.x + 10,
+      clientY: card.y + 10,
+    });
 
     await waitFor(() => {
       expect(screen.getByLabelText("Ungroup / Detach Strokes")).toBeTruthy();
@@ -268,14 +278,18 @@ describe("CanvasView & CanvasDocumentHost integration", () => {
     fireEvent.click(screen.getByLabelText("Delete card"));
     await waitFor(() => {
       const doc = useVaultStore.getState().openDocuments[documentId]?.payload;
-      expect(doc?.kind === "canvas" && doc.cards.length === 0 && doc.strokes.length === 0).toBe(true);
+      expect(doc?.kind === "canvas" && doc.cards.length === 0 && doc.strokes.length === 0).toBe(
+        true,
+      );
     });
 
     // 6. Single Undo restores both the card and its anchored stroke atomically
     fireEvent.keyDown(window, { key: "z", ctrlKey: true });
     await waitFor(() => {
       const doc = useVaultStore.getState().openDocuments[documentId]?.payload;
-      expect(doc?.kind === "canvas" && doc.cards.length === 1 && doc.strokes.length === 1).toBe(true);
+      expect(doc?.kind === "canvas" && doc.cards.length === 1 && doc.strokes.length === 1).toBe(
+        true,
+      );
     });
   });
 
@@ -327,9 +341,7 @@ describe("CanvasView & CanvasDocumentHost integration", () => {
 
     await waitFor(() => {
       const toasts = useToastStore.getState().toasts;
-      expect(toasts.some((t) => t.tone === "warning" && t.message.includes("raw.flac"))).toBe(
-        true,
-      );
+      expect(toasts.some((t) => t.tone === "warning" && t.message.includes("raw.flac"))).toBe(true);
     });
   });
 
@@ -566,5 +578,172 @@ describe("CanvasView & CanvasDocumentHost integration", () => {
     await useVaultStore.getState().closeDocumentTab(documentId, vaultClient);
     expect(useAudioPlayerStore.getState().track).toBeNull();
     expect(useAudioPlayerStore.getState().isPlaying).toBe(false);
+  });
+
+  it("exposes native Add Card dock, edits TextCard on double-click without duplicating, and supports click-to-connect arrows", async () => {
+    const { vaultClient, settingsClient, documentId } = await setupOpenCanvas();
+
+    useVaultStore.getState().mutateDocument(
+      documentId,
+      (doc) =>
+        doc.kind === "canvas"
+          ? {
+              ...doc,
+              cards: [
+                {
+                  id: "card-a",
+                  createdAt: "2026-01-01T00:00:00Z",
+                  updatedAt: "2026-01-01T00:00:00Z",
+                  kind: "text",
+                  x: 60,
+                  y: 80,
+                  width: 220,
+                  height: 120,
+                  zIndex: 1,
+                  html: "<p>Card A</p>",
+                  fontSize: "md",
+                },
+                {
+                  id: "card-b",
+                  createdAt: "2026-01-01T00:00:00Z",
+                  updatedAt: "2026-01-01T00:00:00Z",
+                  kind: "text",
+                  x: 380,
+                  y: 80,
+                  width: 220,
+                  height: 120,
+                  zIndex: 2,
+                  html: "<p>Card B</p>",
+                  fontSize: "md",
+                },
+              ],
+            }
+          : doc,
+      vaultClient,
+    );
+
+    render(
+      <CanvasDocumentHost
+        documentId={documentId}
+        vaultClient={vaultClient}
+        settingsClient={settingsClient}
+      />,
+    );
+
+    // 1. Native Add Card dock buttons are visible
+    expect(screen.getByRole("button", { name: "Add Text Card" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add Image Card" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add PDF Card" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add Audio Card" })).toBeTruthy();
+
+    // 2. Double-clicking Card A enters edit mode on Card A and does NOT create a 3rd card
+    const cardAEl = document.querySelector('[data-card-id="card-a"]') as HTMLElement;
+    expect(cardAEl).toBeTruthy();
+    fireEvent.pointerDown(cardAEl, { pointerId: 10, button: 0, clientX: 120, clientY: 120 });
+    fireEvent.pointerUp(cardAEl, { pointerId: 10, button: 0, clientX: 120, clientY: 120 });
+    fireEvent.doubleClick(cardAEl, { clientX: 120, clientY: 120 });
+
+    await waitFor(() => {
+      expect(cardAEl.classList.contains("editing")).toBe(true);
+    });
+    const docAfterDblClick = useVaultStore.getState().openDocuments[documentId]?.payload;
+    expect(docAfterDblClick?.kind === "canvas" && docAfterDblClick.cards.length === 2).toBe(true);
+
+    // Exit edit mode via Escape
+    const editor = cardAEl.querySelector('[role="textbox"]') as HTMLElement;
+    editor.innerHTML = "<p>Updated via Ctrl+Enter</p>";
+    fireEvent.input(editor);
+    fireEvent.keyDown(editor, { key: "Enter", ctrlKey: true });
+    await waitFor(() => {
+      expect(cardAEl.classList.contains("editing")).toBe(false);
+    });
+    const docAfterCtrlEnter = useVaultStore.getState().openDocuments[documentId]?.payload;
+    expect(
+      docAfterCtrlEnter?.kind === "canvas" &&
+        docAfterCtrlEnter.cards.some(
+          (c) =>
+            c.id === "card-a" && c.kind === "text" && c.html.includes("Updated via Ctrl+Enter"),
+        ),
+    ).toBe(true);
+
+    // Double-click again, type, and click empty canvas background -> must also save!
+    fireEvent.doubleClick(cardAEl, { clientX: 120, clientY: 120 });
+    await waitFor(() => {
+      expect(cardAEl.classList.contains("editing")).toBe(true);
+    });
+    const editorAgain = cardAEl.querySelector('[role="textbox"]') as HTMLElement;
+    editorAgain.innerHTML = "<p>Saved on click outside</p>";
+    fireEvent.input(editorAgain);
+    const canvasEl = screen.getByLabelText("Infinite Canvas");
+    fireEvent.pointerDown(canvasEl, { pointerId: 13, button: 0, clientX: 10, clientY: 10 });
+    await waitFor(() => {
+      expect(cardAEl.classList.contains("editing")).toBe(false);
+    });
+    const docAfterOutsideClick = useVaultStore.getState().openDocuments[documentId]?.payload;
+    expect(
+      docAfterOutsideClick?.kind === "canvas" &&
+        docAfterOutsideClick.cards.some(
+          (c) =>
+            c.id === "card-a" && c.kind === "text" && c.html.includes("Saved on click outside"),
+        ),
+    ).toBe(true);
+
+    // 3. Click-to-connect: select Card A -> click Connect -> click Card B -> creates Connector
+    fireEvent.pointerDown(cardAEl, { pointerId: 11, button: 0, clientX: 120, clientY: 120 });
+    fireEvent.pointerUp(cardAEl, { pointerId: 11, button: 0, clientX: 120, clientY: 120 });
+    fireEvent.click(screen.getByRole("button", { name: "Connect arrow to another Card" }));
+
+    expect(screen.getByText(/Click another Card to connect an arrow/i)).toBeTruthy();
+
+    const cardBEl = document.querySelector('[data-card-id="card-b"]') as HTMLElement;
+    fireEvent.pointerDown(cardBEl, { pointerId: 12, button: 0, clientX: 450, clientY: 120 });
+    fireEvent.pointerUp(cardBEl, { pointerId: 12, button: 0, clientX: 450, clientY: 120 });
+
+    await waitFor(() => {
+      const doc = useVaultStore.getState().openDocuments[documentId]?.payload;
+      expect(doc?.kind === "canvas" && doc.connectors.length === 1).toBe(true);
+    });
+  });
+
+  it("pans the Canvas viewport on right-mouse drag without blocking stylus side buttons", async () => {
+    const { vaultClient, settingsClient, documentId } = await setupOpenCanvas();
+
+    render(
+      <CanvasDocumentHost
+        documentId={documentId}
+        vaultClient={vaultClient}
+        settingsClient={settingsClient}
+      />,
+    );
+
+    const canvasEl = screen.getByLabelText("Infinite Canvas");
+    fireEvent.pointerDown(canvasEl, {
+      pointerId: 20,
+      button: 2,
+      pointerType: "mouse",
+      clientX: 200,
+      clientY: 200,
+    });
+    fireEvent.pointerMove(canvasEl, {
+      pointerId: 20,
+      button: 2,
+      pointerType: "mouse",
+      clientX: 300,
+      clientY: 250,
+    });
+    fireEvent.pointerUp(canvasEl, {
+      pointerId: 20,
+      button: 2,
+      pointerType: "mouse",
+      clientX: 300,
+      clientY: 250,
+    });
+
+    await waitFor(() => {
+      const vp = useCanvasViewportStore.getState().viewports[documentId];
+      expect(vp).toBeDefined();
+      expect(vp?.x).toBeLessThan(0);
+      expect(vp?.y).toBeLessThan(0);
+    });
   });
 });

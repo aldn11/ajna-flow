@@ -8,9 +8,11 @@ use super::{
 use crate::{new_entity_id, now_utc_iso};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
+
+const MAX_IMPORT_ASSET_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -116,6 +118,13 @@ impl FsVaultRepository {
                     });
                 }
                 return Ok(());
+            }
+            if let Ok(meta) = fs::symlink_metadata(probe) {
+                if meta.file_type().is_symlink() {
+                    return Err(VaultError::InvalidPath {
+                        path: raw_rel_path.to_string(),
+                    });
+                }
             }
             match probe.parent() {
                 Some(parent) => probe = parent,
@@ -319,6 +328,11 @@ impl FsVaultRepository {
                 path: format!("{bundle_rel_path}/{ASSETS_DIR_NAME}/{asset_id}"),
             });
         }
+        let canonical_assets = fs::canonicalize(&assets_dir).map_err(|source| VaultError::Io {
+            operation: "canonicalize assets directory".to_string(),
+            path: assets_dir.display().to_string(),
+            source,
+        })?;
 
         let prefix = format!("{asset_id}-");
         let read_dir = fs::read_dir(&assets_dir).map_err(|source| VaultError::Io {
@@ -338,7 +352,19 @@ impl FsVaultRepository {
                 continue;
             };
             if file_name.starts_with(&prefix) && !file_name.ends_with(ANNOTATIONS_SUFFIX) {
-                return Ok(entry.path());
+                let candidate = entry.path();
+                let canonical_file =
+                    fs::canonicalize(&candidate).map_err(|source| VaultError::Io {
+                        operation: "canonicalize asset file".to_string(),
+                        path: candidate.display().to_string(),
+                        source,
+                    })?;
+                if !canonical_file.starts_with(&canonical_assets) {
+                    return Err(VaultError::InvalidPath {
+                        path: format!("{bundle_rel_path}/{ASSETS_DIR_NAME}/{file_name}"),
+                    });
+                }
+                return Ok(canonical_file);
             }
         }
 
@@ -603,6 +629,10 @@ impl VaultRepository for FsVaultRepository {
     fn load_document(&self, bundle_rel_path: &str) -> Result<DocumentPayload, VaultError> {
         let (bundle_path, expected_kind) = self.resolve_existing_bundle(bundle_rel_path)?;
         let doc_path = bundle_path.join(DOCUMENT_FILE_NAME);
+        self.ensure_contained(
+            &doc_path,
+            &format!("{bundle_rel_path}/{DOCUMENT_FILE_NAME}"),
+        )?;
         if !doc_path.is_file() {
             return Err(VaultError::NotFound {
                 path: format!("{bundle_rel_path}/{DOCUMENT_FILE_NAME}"),
@@ -654,11 +684,13 @@ impl VaultRepository for FsVaultRepository {
     ) -> Result<AssetDescriptor, VaultError> {
         let (bundle_path, _) = self.resolve_existing_bundle(bundle_rel_path)?;
         let assets_dir = bundle_path.join(ASSETS_DIR_NAME);
+        self.ensure_contained(&assets_dir, &format!("{bundle_rel_path}/{ASSETS_DIR_NAME}"))?;
         fs::create_dir_all(&assets_dir).map_err(|source| VaultError::Io {
             operation: "ensure assets directory".to_string(),
             path: assets_dir.display().to_string(),
             source,
         })?;
+        self.ensure_contained(&assets_dir, &format!("{bundle_rel_path}/{ASSETS_DIR_NAME}"))?;
 
         let id = new_entity_id();
         let created_at = now_utc_iso();
@@ -679,8 +711,28 @@ impl VaultRepository for FsVaultRepository {
                     data.len() as u64
                 }
                 AssetImportSource::FilePath { source_path } => {
-                    let mut src = File::open(&source_path)?;
-                    io::copy(&mut src, &mut dst)?
+                    let src = File::open(&source_path)?;
+                    let meta = src.metadata()?;
+                    if !meta.is_file() {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            "asset import source must be a regular file",
+                        ));
+                    }
+                    if meta.len() > MAX_IMPORT_ASSET_BYTES {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            "asset import source exceeds maximum allowed size",
+                        ));
+                    }
+                    let copied = io::copy(&mut src.take(MAX_IMPORT_ASSET_BYTES + 1), &mut dst)?;
+                    if copied > MAX_IMPORT_ASSET_BYTES {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            "asset import source exceeds maximum allowed size",
+                        ));
+                    }
+                    copied
                 }
             };
 
@@ -759,6 +811,10 @@ impl VaultRepository for FsVaultRepository {
         let (bundle_path, _) = self.resolve_existing_bundle(bundle_rel_path)?;
         let asset_path = Self::find_asset_file_by_id(&bundle_path, bundle_rel_path, asset_id)?;
         let sidecar_path = Self::annotation_sidecar_path(&asset_path)?;
+        self.ensure_contained(
+            &sidecar_path,
+            &format!("{bundle_rel_path}/{ASSETS_DIR_NAME}/{asset_id}{ANNOTATIONS_SUFFIX}"),
+        )?;
 
         if !sidecar_path.exists() {
             return Ok(PdfAnnotationOverlay::empty(asset_id.to_string()));
@@ -786,6 +842,10 @@ impl VaultRepository for FsVaultRepository {
         validate_schema_version(overlay.schema_version)?;
         let asset_path = Self::find_asset_file_by_id(&bundle_path, bundle_rel_path, asset_id)?;
         let sidecar_path = Self::annotation_sidecar_path(&asset_path)?;
+        self.ensure_contained(
+            &sidecar_path,
+            &format!("{bundle_rel_path}/{ASSETS_DIR_NAME}/{asset_id}{ANNOTATIONS_SUFFIX}"),
+        )?;
         Self::atomic_write_json(&sidecar_path, overlay)
     }
 }
@@ -1307,5 +1367,184 @@ mod tests {
         repo.delete_entry("Temp").expect("delete folder");
         assert!(!dir.path().join("Temp").exists());
         assert!(repo.list_tree().expect("empty tree").is_empty());
+    }
+
+    #[test]
+    fn corrupt_document_and_missing_assets_do_not_break_unrelated_vault_documents() {
+        let (dir, repo) = setup_repo();
+
+        // Create two healthy documents and one that we will corrupt on disk
+        repo.create_document(CreateDocumentRequest {
+            parent_rel_path: String::new(),
+            name: "HealthyCanvas".to_string(),
+            kind: DocumentKind::Canvas,
+            cover: None,
+            default_template: None,
+        })
+        .expect("HealthyCanvas");
+
+        repo.create_document(CreateDocumentRequest {
+            parent_rel_path: String::new(),
+            name: "BrokenCanvas".to_string(),
+            kind: DocumentKind::Canvas,
+            cover: None,
+            default_template: None,
+        })
+        .expect("BrokenCanvas");
+
+        repo.create_document(CreateDocumentRequest {
+            parent_rel_path: String::new(),
+            name: "MissingJsonNotebook".to_string(),
+            kind: DocumentKind::Notebook,
+            cover: None,
+            default_template: None,
+        })
+        .expect("MissingJsonNotebook");
+
+        // Import a PDF asset into HealthyCanvas and corrupt its annotation sidecar
+        let pdf_asset = repo
+            .import_asset(
+                "HealthyCanvas.ajna-canvas",
+                ImportAssetRequest {
+                    original_name: "slides.pdf".to_string(),
+                    mime_type: "application/pdf".to_string(),
+                    source: AssetImportSource::Bytes {
+                        data: b"%PDF-1.4\n%%EOF\n".to_vec(),
+                    },
+                },
+            )
+            .expect("import pdf");
+        let pdf_path = repo
+            .resolve_asset_path("HealthyCanvas.ajna-canvas", &pdf_asset.relative_path)
+            .expect("resolve pdf");
+        let sidecar_path =
+            FsVaultRepository::annotation_sidecar_path(&pdf_path).expect("sidecar path");
+        fs::write(&sidecar_path, "{ corrupt sidecar json").expect("corrupt sidecar");
+
+        // Corrupt BrokenCanvas document.json and remove MissingJsonNotebook document.json
+        fs::write(
+            dir.path()
+                .join("BrokenCanvas.ajna-canvas")
+                .join(DOCUMENT_FILE_NAME),
+            "{ truncated json :::",
+        )
+        .expect("corrupt json");
+        fs::remove_file(
+            dir.path()
+                .join("MissingJsonNotebook.ajna-notebook")
+                .join(DOCUMENT_FILE_NAME),
+        )
+        .expect("remove document.json");
+
+        // 1. list_tree still succeeds and surfaces all 3 documents without crashing
+        let tree = repo.list_tree().expect("list_tree must remain resilient");
+        assert_eq!(tree.len(), 3);
+
+        // 2. Corrupt/missing documents return structured errors
+        let corrupt_err = repo
+            .load_document("BrokenCanvas.ajna-canvas")
+            .expect_err("corrupt JSON must fail cleanly");
+        assert!(matches!(corrupt_err, VaultError::Serialize(_)));
+
+        let missing_err = repo
+            .load_document("MissingJsonNotebook.ajna-notebook")
+            .expect_err("missing document.json must fail cleanly");
+        assert!(matches!(missing_err, VaultError::NotFound { .. }));
+
+        // 3. Corrupt PDF annotation sidecar returns Serialize error without breaking HealthyCanvas
+        let sidecar_err = repo
+            .load_pdf_annotations("HealthyCanvas.ajna-canvas", &pdf_asset.id)
+            .expect_err("corrupt sidecar must fail cleanly");
+        assert!(matches!(sidecar_err, VaultError::Serialize(_)));
+
+        // 4. Missing asset returns NotFound cleanly
+        let missing_asset_err = repo
+            .resolve_asset_path("HealthyCanvas.ajna-canvas", "assets/nonexistent.png")
+            .expect_err("missing asset must fail cleanly");
+        assert!(matches!(missing_asset_err, VaultError::NotFound { .. }));
+
+        // 5. HealthyCanvas remains completely loadable and intact
+        let healthy = repo
+            .load_document("HealthyCanvas.ajna-canvas")
+            .expect("unrelated healthy document must load cleanly");
+        assert_eq!(healthy.kind(), DocumentKind::Canvas);
+    }
+
+    #[test]
+    fn import_asset_rejects_non_regular_file_paths() {
+        let (_dir, repo) = setup_repo();
+        repo.create_document(CreateDocumentRequest {
+            parent_rel_path: "".to_string(),
+            name: "CanvasA".to_string(),
+            kind: DocumentKind::Canvas,
+            cover: None,
+            default_template: None,
+        })
+        .expect("create canvas");
+
+        let external_dir = TempDir::new().expect("external dir");
+        let err = repo
+            .import_asset(
+                "CanvasA.ajna-canvas",
+                ImportAssetRequest {
+                    original_name: "not-a-file.bin".to_string(),
+                    mime_type: "application/octet-stream".to_string(),
+                    source: AssetImportSource::FilePath {
+                        source_path: external_dir.path().display().to_string(),
+                    },
+                },
+            )
+            .expect_err("directory must be rejected as non-regular file");
+        assert!(matches!(err, VaultError::Io { .. }));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlinks_escaping_vault_in_load_document_and_import_asset() {
+        use std::os::unix::fs::symlink;
+
+        let (dir, repo) = setup_repo();
+        let outside = TempDir::new().expect("outside dir");
+        let secret_file = outside.path().join("secret.json");
+        fs::write(&secret_file, r#"{"schemaVersion":1}"#).expect("write outside file");
+
+        repo.create_document(CreateDocumentRequest {
+            parent_rel_path: "".to_string(),
+            name: "SymlinkDoc".to_string(),
+            kind: DocumentKind::Canvas,
+            cover: None,
+            default_template: None,
+        })
+        .expect("create doc");
+
+        let bundle_dir = dir.path().join("SymlinkDoc.ajna-canvas");
+        let doc_json = bundle_dir.join(DOCUMENT_FILE_NAME);
+        fs::remove_file(&doc_json).expect("remove original document.json");
+        symlink(&secret_file, &doc_json).expect("symlink document.json outside vault");
+
+        let load_err = repo
+            .load_document("SymlinkDoc.ajna-canvas")
+            .expect_err("escaping document.json symlink must be rejected");
+        assert!(matches!(load_err, VaultError::InvalidPath { .. }));
+
+        let assets_dir = bundle_dir.join(ASSETS_DIR_NAME);
+        if assets_dir.exists() {
+            fs::remove_dir_all(&assets_dir).expect("remove assets dir");
+        }
+        symlink(outside.path(), &assets_dir).expect("symlink assets dir outside vault");
+
+        let import_err = repo
+            .import_asset(
+                "SymlinkDoc.ajna-canvas",
+                ImportAssetRequest {
+                    original_name: "pic.png".to_string(),
+                    mime_type: "image/png".to_string(),
+                    source: AssetImportSource::Bytes {
+                        data: vec![1, 2, 3],
+                    },
+                },
+            )
+            .expect_err("escaping assets dir symlink must be rejected");
+        assert!(matches!(import_err, VaultError::InvalidPath { .. }));
     }
 }

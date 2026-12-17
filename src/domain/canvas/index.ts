@@ -28,6 +28,7 @@ export {
 
 export {
   ANCHOR_SIDES,
+  chooseBestConnectorSides,
   computeArrowheadPolygon,
   computeConnectorGeometry,
   createConnector,

@@ -20,7 +20,13 @@ import {
 
 describe("canvas cards domain", () => {
   it("creates, updates, raises zIndex, and deletes cards immutably", () => {
-    const c1 = createTextCard({ x: 10, y: 20, zIndex: 1, id: "c1", timestamp: "2026-01-01T00:00:00Z" });
+    const c1 = createTextCard({
+      x: 10,
+      y: 20,
+      zIndex: 1,
+      id: "c1",
+      timestamp: "2026-01-01T00:00:00Z",
+    });
     const c2 = createImageCard({
       x: 100,
       y: 120,

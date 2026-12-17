@@ -90,7 +90,12 @@ describe("notebook/pages domain model", () => {
       orientation: "portrait",
       paperColor: "cream",
     };
-    const updated = updatePageTemplate(pages, "page-1", updatedTemplate, "2026-01-02T00:00:00.000Z");
+    const updated = updatePageTemplate(
+      pages,
+      "page-1",
+      updatedTemplate,
+      "2026-01-02T00:00:00.000Z",
+    );
     expect(updated[0]?.background).toEqual({ kind: "template", template: updatedTemplate });
     expect(updated[1]?.background).toEqual(p2.background);
     // Original array is untouched
@@ -162,11 +167,7 @@ describe("notebook/pages domain model", () => {
     });
     expect(getPageDimensions(pdfPage)).toEqual({ width: 612, height: 792 });
 
-    const parsed = parseStoredPages([
-      pdfPage,
-      { id: "broken-no-bg" },
-      { invalid: true },
-    ]);
+    const parsed = parseStoredPages([pdfPage, { id: "broken-no-bg" }, { invalid: true }]);
     expect(parsed).toHaveLength(2);
     expect(parsed[0]?.background).toEqual({
       kind: "pdf",

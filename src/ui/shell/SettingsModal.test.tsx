@@ -124,4 +124,52 @@ describe("SettingsModal and Theme persistence", () => {
       expect(screen.getByText("No drawing tablet detected")).toBeInTheDocument();
     });
   });
+
+  it("supports Matrix, Sakura, and live Omarchy System themes in Settings", async () => {
+    const user = userEvent.setup();
+    const client = new InMemorySettingsClient(
+      {},
+      {
+        name: "Vantablack",
+        mode: "dark",
+        background: "#000000",
+        darkBackground: "#090909",
+        lighterBackground: "#1a1a1a",
+        foreground: "#ffffff",
+        muted: "#7a7a7a",
+        accent: "#8d8d8d",
+        selection: "#1a1a1a",
+        red: "#a4a4a4",
+        yellow: "#cecece",
+      },
+    );
+
+    render(<AppShell settingsClient={client} />);
+
+    await waitFor(() => {
+      expect(useSettingsStore.getState().hydrated).toBe(true);
+    });
+
+    await user.click(screen.getByRole("button", { name: "Open Settings" }));
+
+    // Select Matrix theme
+    await user.click(screen.getByRole("button", { name: "Matrix" }));
+    expect(document.documentElement.dataset["theme"]).toBe("matrix");
+
+    // Select Sakura theme
+    await user.click(screen.getByRole("button", { name: "Sakura" }));
+    expect(document.documentElement.dataset["theme"]).toBe("sakura");
+
+    // Select Omarchy System theme -> applies dynamic CSS custom properties from Omarchy palette
+    await user.click(screen.getByRole("button", { name: "Omarchy System" }));
+    expect(document.documentElement.dataset["theme"]).toBe("omarchy");
+    expect(document.documentElement.style.getPropertyValue("--bg-app")).toBe("#000000");
+    expect(document.documentElement.style.getPropertyValue("--accent")).toBe("#8d8d8d");
+    expect(screen.getByText(/Live: Vantablack/)).toBeInTheDocument();
+
+    // Switching back to a built-in theme clears inline Omarchy CSS overrides
+    await user.click(screen.getByRole("button", { name: "Dark Mode" }));
+    expect(document.documentElement.dataset["theme"]).toBe("dark");
+    expect(document.documentElement.style.getPropertyValue("--bg-app")).toBe("");
+  });
 });

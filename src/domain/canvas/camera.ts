@@ -31,8 +31,10 @@ export function normalizeViewport(value: unknown): CanvasViewport {
     return { ...DEFAULT_CANVAS_VIEWPORT };
   }
   const candidate = value as Record<string, unknown>;
-  const x = typeof candidate["x"] === "number" && Number.isFinite(candidate["x"]) ? candidate["x"] : 0;
-  const y = typeof candidate["y"] === "number" && Number.isFinite(candidate["y"]) ? candidate["y"] : 0;
+  const x =
+    typeof candidate["x"] === "number" && Number.isFinite(candidate["x"]) ? candidate["x"] : 0;
+  const y =
+    typeof candidate["y"] === "number" && Number.isFinite(candidate["y"]) ? candidate["y"] : 0;
   const zoom =
     typeof candidate["zoom"] === "number" && Number.isFinite(candidate["zoom"])
       ? clampZoom(candidate["zoom"])

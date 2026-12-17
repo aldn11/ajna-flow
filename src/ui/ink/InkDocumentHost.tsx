@@ -5,6 +5,7 @@ import {
   type Stroke,
   canRedo,
   canUndo,
+  getThemeSurfaceTone,
   parseStoredStrokes,
 } from "../../domain";
 import { InkSurface, useRegisterShortcutHandlers } from "../../renderer";
@@ -31,6 +32,8 @@ export function InkDocumentHost({ documentId, vaultClient, settingsClient }: Ink
   const mutateDocument = useVaultStore((s) => s.mutateDocument);
 
   const theme = useSettingsStore((s) => s.settings.theme);
+  const omarchyTheme = useSettingsStore((s) => s.omarchyTheme);
+  const surfaceTone = getThemeSurfaceTone(theme, omarchyTheme);
   const modalOpen = useSettingsStore((s) => s.modalOpen);
 
   const activeTool = useInkToolStore((s) => s.activeTool);
@@ -148,7 +151,7 @@ export function InkDocumentHost({ documentId, vaultClient, settingsClient }: Ink
       <InkSurface
         strokes={currentStrokes}
         toolConfig={toolConfig}
-        surfaceTone={theme}
+        surfaceTone={surfaceTone}
         onCommitStroke={handleCommitStroke}
         onCommitErase={handleReplaceStrokes}
         onCommitLassoTransform={handleReplaceStrokes}

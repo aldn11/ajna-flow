@@ -1,4 +1,6 @@
+import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
+import { isTauriRuntime } from "../adapters/tauri/settingsClient";
 
 export type PlaybackRate = 1 | 1.25 | 1.5 | 2;
 export const PLAYBACK_RATES: readonly PlaybackRate[] = [1, 1.25, 1.5, 2];
@@ -25,6 +27,14 @@ export interface AudioElementLike {
   removeEventListener: (event: string, listener: () => void) => void;
 }
 
+interface NativeAudioStatus {
+  isPlaying: boolean;
+  currentTime: number;
+  duration: number;
+  playbackRate: number;
+  ended: boolean;
+}
+
 export interface AudioPlayerState {
   track: ActiveAudioTrack | null;
   isPlaying: boolean;
@@ -49,12 +59,73 @@ export interface AudioPlayerState {
 }
 
 let sharedAudio: AudioElementLike | null = null;
+let customTestFactoryActive = false;
+let nativePollTimer: ReturnType<typeof setInterval> | null = null;
+let nativeStateGeneration = 0;
+
+function bumpNativeGeneration(): number {
+  nativeStateGeneration += 1;
+  return nativeStateGeneration;
+}
+
 let audioFactory: () => AudioElementLike | null = () =>
   typeof Audio !== "undefined" ? (new Audio() as unknown as AudioElementLike) : null;
+
+function shouldUseNativeRustAudio(): boolean {
+  return !customTestFactoryActive && isTauriRuntime();
+}
+
+function stopNativePoller(): void {
+  if (nativePollTimer !== null) {
+    clearInterval(nativePollTimer);
+    nativePollTimer = null;
+  }
+}
+
+function startNativePoller(generation: number): void {
+  stopNativePoller();
+  nativePollTimer = setInterval(() => {
+    if (generation !== nativeStateGeneration) {
+      stopNativePoller();
+      return;
+    }
+    void invoke<NativeAudioStatus>("audio_status")
+      .then((status) => {
+        if (generation !== nativeStateGeneration) {
+          return;
+        }
+        if (status.ended) {
+          stopNativePoller();
+          useAudioPlayerStore.setState({
+            isPlaying: false,
+            currentTime: 0,
+            duration:
+              status.duration > 0 ? status.duration : useAudioPlayerStore.getState().duration,
+          });
+          return;
+        }
+        useAudioPlayerStore.setState({
+          isPlaying: status.isPlaying,
+          currentTime: Number.isFinite(status.currentTime) ? status.currentTime : 0,
+          duration: status.duration > 0 ? status.duration : useAudioPlayerStore.getState().duration,
+        });
+        if (!status.isPlaying) {
+          stopNativePoller();
+        }
+      })
+      .catch(() => {
+        if (generation === nativeStateGeneration) {
+          stopNativePoller();
+        }
+      });
+  }, 250);
+}
 
 export function setAudioElementFactoryForTests(
   factory: (() => AudioElementLike | null) | null,
 ): void {
+  bumpNativeGeneration();
+  stopNativePoller();
   if (sharedAudio) {
     try {
       sharedAudio.pause();
@@ -63,6 +134,7 @@ export function setAudioElementFactoryForTests(
     }
     sharedAudio = null;
   }
+  customTestFactoryActive = factory !== null;
   audioFactory =
     factory ??
     (() => (typeof Audio !== "undefined" ? (new Audio() as unknown as AudioElementLike) : null));
@@ -135,10 +207,79 @@ export const useAudioPlayerStore = create<AudioPlayerState>((set, get) => ({
   error: null,
 
   playTrack: async (track) => {
-    const el = getOrCreateAudioElement();
     const prev = get().track;
     const same = isSameTrack(prev, track);
 
+    if (shouldUseNativeRustAudio()) {
+      const rate = get().playbackRate;
+      const gen = bumpNativeGeneration();
+      stopNativePoller();
+      if (same && get().duration > 0 && get().currentTime > 0) {
+        try {
+          const status = await invoke<NativeAudioStatus>("audio_resume");
+          if (gen !== nativeStateGeneration) {
+            return;
+          }
+          if (!status.ended) {
+            set({
+              track,
+              isPlaying: status.isPlaying,
+              currentTime: status.currentTime,
+              duration: status.duration > 0 ? status.duration : get().duration,
+              error: null,
+            });
+            startNativePoller(gen);
+            return;
+          }
+        } catch {
+          if (gen !== nativeStateGeneration) {
+            return;
+          }
+          // Fall through to fresh play
+        }
+      }
+
+      set({
+        track,
+        currentTime: 0,
+        duration: 0,
+        error: null,
+      });
+
+      try {
+        const status = await invoke<NativeAudioStatus>("audio_play", {
+          bundleRelPath: track.bundleRelPath,
+          assetRelPath: track.assetRelPath,
+          rate,
+        });
+        if (gen !== nativeStateGeneration) {
+          return;
+        }
+        set({
+          track,
+          isPlaying: status.isPlaying,
+          currentTime: status.currentTime,
+          duration: status.duration,
+          error: null,
+        });
+        if (status.isPlaying) {
+          startNativePoller(gen);
+        }
+      } catch {
+        if (gen !== nativeStateGeneration) {
+          return;
+        }
+        stopNativePoller();
+        set({
+          track,
+          isPlaying: false,
+          error: "Audio playback could not start.",
+        });
+      }
+      return;
+    }
+
+    const el = getOrCreateAudioElement();
     if (!same) {
       set({
         track,
@@ -173,6 +314,13 @@ export const useAudioPlayerStore = create<AudioPlayerState>((set, get) => ({
   },
 
   pause: () => {
+    if (shouldUseNativeRustAudio()) {
+      bumpNativeGeneration();
+      stopNativePoller();
+      void invoke<NativeAudioStatus>("audio_pause").catch(() => {});
+      set({ isPlaying: false });
+      return;
+    }
     if (sharedAudio) {
       sharedAudio.pause();
     }
@@ -198,6 +346,16 @@ export const useAudioPlayerStore = create<AudioPlayerState>((set, get) => ({
     const safeSec = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
     const maxDur = get().duration;
     const clamped = maxDur > 0 ? Math.min(safeSec, maxDur) : safeSec;
+    if (shouldUseNativeRustAudio()) {
+      const gen = bumpNativeGeneration();
+      const wasPlaying = get().isPlaying;
+      void invoke<NativeAudioStatus>("audio_seek", { seconds: clamped }).catch(() => {});
+      set({ currentTime: clamped });
+      if (wasPlaying) {
+        startNativePoller(gen);
+      }
+      return;
+    }
     if (sharedAudio) {
       sharedAudio.currentTime = clamped;
     }
@@ -205,6 +363,11 @@ export const useAudioPlayerStore = create<AudioPlayerState>((set, get) => ({
   },
 
   setPlaybackRate: (rate) => {
+    if (shouldUseNativeRustAudio()) {
+      void invoke<NativeAudioStatus>("audio_set_rate", { rate }).catch(() => {});
+      set({ playbackRate: rate });
+      return;
+    }
     if (sharedAudio) {
       sharedAudio.playbackRate = rate;
     }
@@ -219,7 +382,11 @@ export const useAudioPlayerStore = create<AudioPlayerState>((set, get) => ({
   },
 
   stop: () => {
-    if (sharedAudio) {
+    if (shouldUseNativeRustAudio()) {
+      bumpNativeGeneration();
+      stopNativePoller();
+      void invoke("audio_stop").catch(() => {});
+    } else if (sharedAudio) {
       try {
         sharedAudio.pause();
         sharedAudio.src = "";
@@ -257,16 +424,16 @@ export const useAudioPlayerStore = create<AudioPlayerState>((set, get) => ({
   },
 
   relocateBundle: (oldPrefix, newPrefix) => {
-    const currentTrack = get().track;
-    if (!currentTrack) return;
-    const currentPath = currentTrack.bundleRelPath;
+    const current = get().track;
+    if (!current) return;
+    const currentPath = current.bundleRelPath;
     if (currentPath === oldPrefix) {
-      set({ track: { ...currentTrack, bundleRelPath: newPrefix } });
+      set({ track: { ...current, bundleRelPath: newPrefix } });
       return;
     }
     if (currentPath.startsWith(`${oldPrefix}/`)) {
       const nextPath = `${newPrefix}/${currentPath.slice(oldPrefix.length + 1)}`;
-      set({ track: { ...currentTrack, bundleRelPath: nextPath } });
+      set({ track: { ...current, bundleRelPath: nextPath } });
     }
   },
 

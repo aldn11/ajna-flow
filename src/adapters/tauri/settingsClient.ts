@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
   type AppSettings,
+  type OmarchyThemePalette,
   createDefaultAppSettings,
   normalizeAppSettings,
 } from "../../domain/settings";
@@ -8,6 +9,7 @@ import {
 export interface SettingsClient {
   loadSettings(): Promise<AppSettings>;
   saveSettings(settings: AppSettings): Promise<void>;
+  readOmarchyTheme?(): Promise<OmarchyThemePalette | null>;
 }
 
 export class TauriSettingsClient implements SettingsClient {
@@ -19,16 +21,27 @@ export class TauriSettingsClient implements SettingsClient {
   async saveSettings(settings: AppSettings): Promise<void> {
     await invoke("save_settings", { settings });
   }
+
+  async readOmarchyTheme(): Promise<OmarchyThemePalette | null> {
+    try {
+      const raw = await invoke<OmarchyThemePalette | null>("read_omarchy_theme");
+      return raw ?? null;
+    } catch {
+      return null;
+    }
+  }
 }
 
 export class InMemorySettingsClient implements SettingsClient {
   private current: AppSettings;
+  private omarchyTheme: OmarchyThemePalette | null;
 
-  constructor(initial?: Partial<AppSettings>) {
+  constructor(initial?: Partial<AppSettings>, omarchyTheme: OmarchyThemePalette | null = null) {
     this.current = normalizeAppSettings({
       ...createDefaultAppSettings(),
       ...initial,
     });
+    this.omarchyTheme = omarchyTheme;
   }
 
   async loadSettings(): Promise<AppSettings> {
@@ -37,6 +50,10 @@ export class InMemorySettingsClient implements SettingsClient {
 
   async saveSettings(settings: AppSettings): Promise<void> {
     this.current = structuredClone(normalizeAppSettings(settings));
+  }
+
+  async readOmarchyTheme(): Promise<OmarchyThemePalette | null> {
+    return this.omarchyTheme ? structuredClone(this.omarchyTheme) : null;
   }
 }
 

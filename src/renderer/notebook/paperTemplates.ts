@@ -1,8 +1,4 @@
-import {
-  PAPER_COLOR_PALETTES,
-  type PaperTemplate,
-  getTemplateDimensions,
-} from "../../domain";
+import { PAPER_COLOR_PALETTES, type PaperTemplate, getTemplateDimensions } from "../../domain";
 
 export interface RenderPaperTemplateOptions {
   /** Logical page width in CSS px (defaults to template width). */

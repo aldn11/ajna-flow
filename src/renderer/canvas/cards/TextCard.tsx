@@ -8,6 +8,7 @@ import {
 } from "react";
 import {
   Bold,
+  Check,
   Heading1,
   Heading2,
   Heading3,
@@ -48,12 +49,16 @@ export function TextCardView({
   onDragStart,
   onResizeStart,
   onPortDragStart,
+  onStartConnect,
   onDetachStrokes,
   onContextMenu,
   onDelete,
 }: TextCardViewProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
+  const draftHtmlRef = useRef<string>(card.html);
+  const wasEditingRef = useRef<boolean>(false);
+  const committedThisSessionRef = useRef<boolean>(false);
 
   useEffect(() => {
     const el = editorRef.current;
@@ -63,25 +68,43 @@ export function TextCardView({
     }
   }, [card.html, editing]);
 
-  useEffect(() => {
-    if (!editing) return;
-    const el = editorRef.current;
-    if (!el) return;
-    el.innerHTML = card.html;
-    el.focus();
-  }, [editing, card.html]);
+  const commitEdits = useCallback(
+    (overrideHtml?: string) => {
+      if (committedThisSessionRef.current) return;
+      committedThisSessionRef.current = true;
+      const rawHtml = overrideHtml ?? editorRef.current?.innerHTML ?? draftHtmlRef.current;
+      const cleaned = sanitizeCardHtml(rawHtml);
+      draftHtmlRef.current = cleaned;
+      onEndEdit(card.id, cleaned);
+    },
+    [card.id, onEndEdit],
+  );
 
-  const commitEdits = useCallback(() => {
-    const rawHtml = editorRef.current?.innerHTML ?? card.html;
-    const cleaned = sanitizeCardHtml(rawHtml);
-    onEndEdit(card.id, cleaned);
-  }, [card.id, card.html, onEndEdit]);
+  useEffect(() => {
+    if (editing && !wasEditingRef.current) {
+      committedThisSessionRef.current = false;
+      draftHtmlRef.current = card.html;
+      const el = editorRef.current;
+      if (el) {
+        el.innerHTML = card.html;
+        el.focus();
+      }
+    } else if (!editing && wasEditingRef.current && !committedThisSessionRef.current) {
+      // Safeguard: React has already re-rendered with editing=false (resetting innerHTML),
+      // so commit from draftHtmlRef which holds the latest user input.
+      commitEdits(draftHtmlRef.current);
+    }
+    wasEditingRef.current = editing;
+  }, [editing, card.html, commitEdits]);
 
   const execFormat = useCallback((command: string, value?: string) => {
     try {
       document.execCommand(command, false, value);
     } catch {
       // Some commands may not be supported in headless test environments.
+    }
+    if (editorRef.current) {
+      draftHtmlRef.current = editorRef.current.innerHTML;
     }
     editorRef.current?.focus();
   }, []);
@@ -148,6 +171,7 @@ export function TextCardView({
       onDragStart={onDragStart}
       onResizeStart={onResizeStart}
       onPortDragStart={onPortDragStart}
+      onStartConnect={onStartConnect}
       onDetachStrokes={onDetachStrokes}
       onContextMenu={onContextMenu}
       onDelete={onDelete}
@@ -268,6 +292,17 @@ export function TextCardView({
               {label}
             </button>
           ))}
+          <span className="text-card-format-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className="text-card-format-btn"
+            title="Save & finish editing (Ctrl+Enter)"
+            aria-label="Done editing"
+            onMouseDown={preventFocusLoss}
+            onClick={() => commitEdits()}
+          >
+            <Check size={13} aria-hidden="true" />
+          </button>
         </div>
       )}
 
@@ -279,8 +314,16 @@ export function TextCardView({
         role={editing ? "textbox" : undefined}
         aria-multiline={editing ? true : undefined}
         aria-label="Text Card Content"
+        onInput={() => {
+          if (editorRef.current) {
+            draftHtmlRef.current = editorRef.current.innerHTML;
+          }
+        }}
         onKeyDown={(event) => {
-          if (event.key === "Escape") {
+          if (
+            event.key === "Escape" ||
+            (event.key === "Enter" && (event.ctrlKey || event.metaKey))
+          ) {
             event.preventDefault();
             event.stopPropagation();
             commitEdits();

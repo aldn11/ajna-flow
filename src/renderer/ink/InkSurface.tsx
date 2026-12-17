@@ -168,6 +168,7 @@ export function InkSurface({
   const laserRafIdRef = useRef<number | null>(null);
   const lassoPathRef = useRef<Point2D[]>([]);
   const lassoInteractionRef = useRef<LassoInteraction | null>(null);
+  const activeGestureConfigRef = useRef<InkToolConfig | null>(null);
 
   const strokesRef = useRef(strokes);
   strokesRef.current = strokes;
@@ -264,7 +265,7 @@ export function InkSurface({
     const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
     const { width: w, height: h } = sizeRef.current;
     const vp = viewportRef.current;
-    const cfg = toolConfigRef.current;
+    const cfg = activeGestureConfigRef.current ?? toolConfigRef.current;
     const tone = surfaceToneRef.current;
 
     ctx.save();
@@ -404,6 +405,34 @@ export function InkSurface({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [selectedIds, onDeleteSelectedStrokes, onSelectionChange]);
 
+  // Commit any in-progress Hold-to-Erase gesture immediately when leaving the eraser tool
+  // (e.g., user released the momentary stylus side button before lifting the pen tip).
+  useEffect(() => {
+    const gestureCfg = activeGestureConfigRef.current;
+    if (
+      toolConfig.tool !== "eraser" &&
+      gestureCfg?.tool === "eraser" &&
+      eraserPathRef.current.length > 0
+    ) {
+      const path = eraserPathRef.current;
+      eraserPathRef.current = [];
+      activePointerIdRef.current = null;
+      activeGestureConfigRef.current = null;
+      if (gestureCfg.eraserMode === "precision") {
+        const result = eraseStrokesPrecision(strokesRef.current, path, gestureCfg.size);
+        if (result.changed) {
+          onCommitErase?.(result.strokes, result.removedStrokeIds, result.addedStrokes);
+        }
+      } else {
+        const result = eraseStrokesWhole(strokesRef.current, path, gestureCfg.size);
+        if (result.changed) {
+          onCommitErase?.(result.strokes, result.removedStrokeIds, []);
+        }
+      }
+      redrawActiveLayer();
+    }
+  }, [toolConfig.tool, onCommitErase, redrawActiveLayer]);
+
   const handlePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLCanvasElement>) => {
       if (event.button > 0) return;
@@ -416,6 +445,7 @@ export function InkSurface({
 
       const pointerId = event.pointerId ?? 0;
       activePointerIdRef.current = pointerId;
+      activeGestureConfigRef.current = { ...cfg };
       shiftKeyRef.current = event.shiftKey;
       if (typeof canvas.setPointerCapture === "function") {
         try {
@@ -498,7 +528,7 @@ export function InkSurface({
       const canvas = activeCanvasRef.current;
       if (!canvas) return;
       const rect = canvas.getBoundingClientRect();
-      const cfg = toolConfigRef.current;
+      const cfg = activeGestureConfigRef.current ?? toolConfigRef.current;
       shiftKeyRef.current = event.shiftKey;
 
       const coalesced =
@@ -580,6 +610,8 @@ export function InkSurface({
       const pointerId = event.pointerId ?? 0;
       if (activePointerIdRef.current !== pointerId) return;
       activePointerIdRef.current = null;
+      const cfg = activeGestureConfigRef.current ?? toolConfigRef.current;
+      activeGestureConfigRef.current = null;
 
       const canvas = activeCanvasRef.current;
       if (canvas && typeof canvas.releasePointerCapture === "function") {
@@ -589,8 +621,6 @@ export function InkSurface({
           // Ignore when pointer was not captured.
         }
       }
-
-      const cfg = toolConfigRef.current;
 
       if (isDrawingToolKind(cfg.tool)) {
         const rawPoints = activePointsRef.current;

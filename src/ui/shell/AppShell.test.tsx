@@ -129,4 +129,45 @@ describe("AppShell layout, sidebar, and multi-tab bar", () => {
     fireEvent.keyDown(window, { key: "b", ctrlKey: true });
     expect(screen.queryByRole("complementary", { name: "Vault Explorer" })).not.toBeInTheDocument();
   });
+
+  it("scales UI zoom on Ctrl+Shift+=, Ctrl+Shift+-, and resets on Ctrl+Shift+0 without hijacking Ctrl+= or Settings", async () => {
+    try {
+      window.localStorage?.removeItem?.("ajna-flow-ui-zoom");
+    } catch {
+      // Ignore in Node environments without Web Storage
+    }
+    const user = userEvent.setup();
+    const client = new InMemorySettingsClient();
+    render(<AppShell settingsClient={client} />);
+
+    await waitFor(() => {
+      expect(document.documentElement.dataset["uiZoom"]).toBe("1");
+    });
+
+    // Plain Ctrl+= is reserved for Canvas zoom and must not change UI zoom
+    fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    expect(document.documentElement.dataset["uiZoom"]).toBe("1");
+
+    fireEvent.keyDown(window, { key: "+", ctrlKey: true, shiftKey: true });
+    await waitFor(() => {
+      expect(document.documentElement.dataset["uiZoom"]).toBe("1.1");
+    });
+
+    fireEvent.keyDown(window, { key: "_", ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(window, { key: "_", ctrlKey: true, shiftKey: true });
+    await waitFor(() => {
+      expect(document.documentElement.dataset["uiZoom"]).toBe("0.9");
+    });
+
+    // While SettingsModal is open, UI zoom shortcuts are suppressed
+    await user.click(screen.getByRole("button", { name: "Open Settings" }));
+    fireEvent.keyDown(window, { key: "+", ctrlKey: true, shiftKey: true });
+    expect(document.documentElement.dataset["uiZoom"]).toBe("0.9");
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    fireEvent.keyDown(window, { key: ")", code: "Digit0", ctrlKey: true, shiftKey: true });
+    await waitFor(() => {
+      expect(document.documentElement.dataset["uiZoom"]).toBe("1");
+    });
+  });
 });

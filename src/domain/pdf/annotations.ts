@@ -1,11 +1,5 @@
-import {
-  SCHEMA_VERSION,
-  generateUuidV7,
-} from "../common";
-import {
-  type Stroke,
-  parseStoredStrokes,
-} from "../ink-engine/types";
+import { SCHEMA_VERSION, generateUuidV7 } from "../common";
+import { type Stroke, parseStoredStrokes } from "../ink-engine/types";
 import {
   PAGE_BASE_DIMENSIONS,
   type Page,
@@ -13,10 +7,7 @@ import {
   createPdfPage,
   parseStoredPageBlocks,
 } from "../notebook/pages";
-import {
-  type PdfAnnotationOverlay,
-  type PdfPageAnnotations,
-} from "../vault";
+import { type PdfAnnotationOverlay, type PdfPageAnnotations } from "../vault";
 
 export interface TypedPdfPageAnnotations {
   strokes: Stroke[];

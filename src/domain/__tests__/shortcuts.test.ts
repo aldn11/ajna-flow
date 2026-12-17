@@ -23,9 +23,9 @@ describe("shortcuts domain", () => {
     expect(normalizeChordString("  space  ")).toBe("Space");
     expect(normalizeChordString("Ctrl+Shift")).toBe("");
 
-    expect(
-      formatKeyboardEventToChord({ key: "z", ctrlKey: true, shiftKey: true }),
-    ).toBe("Ctrl+Shift+Z");
+    expect(formatKeyboardEventToChord({ key: "z", ctrlKey: true, shiftKey: true })).toBe(
+      "Ctrl+Shift+Z",
+    );
     expect(formatKeyboardEventToChord({ key: " ", ctrlKey: false })).toBe("Space");
     expect(formatKeyboardEventToChord({ key: "Control", ctrlKey: true })).toBe("");
   });
@@ -84,7 +84,12 @@ describe("shortcuts domain", () => {
   });
 
   it("tracks momentary hold-to-erase and restores prior tool cleanly on release", () => {
-    const start = beginMomentaryHold(INITIAL_MOMENTARY_HOLD_STATE, "stylus:button:5", "eraser", "pen");
+    const start = beginMomentaryHold(
+      INITIAL_MOMENTARY_HOLD_STATE,
+      "stylus:button:5",
+      "eraser",
+      "pen",
+    );
     expect(start.nextTool).toBe("eraser");
     expect(start.nextState.activeHold?.previousTool).toBe("pen");
 

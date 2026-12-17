@@ -58,7 +58,12 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
   { id: "tool.lasso", label: "Lasso Selection", category: "Ink Tools", defaultChord: "S" },
   { id: "canvas.zoomIn", label: "Zoom In", category: "Canvas", defaultChord: "Ctrl+=" },
   { id: "canvas.zoomOut", label: "Zoom Out", category: "Canvas", defaultChord: "Ctrl+-" },
-  { id: "canvas.zoomReset", label: "Reset Zoom (100%)", category: "Canvas", defaultChord: "Ctrl+0" },
+  {
+    id: "canvas.zoomReset",
+    label: "Reset Zoom (100%)",
+    category: "Canvas",
+    defaultChord: "Ctrl+0",
+  },
   {
     id: "canvas.ungroupStrokes",
     label: "Detach Anchored Strokes",
@@ -391,14 +396,32 @@ export function lookupTabletButtonBinding(
   buttonCode: string,
   tabletBindings: Readonly<Record<string, TabletDeviceBindings>>,
 ): TabletButtonBinding | null {
-  if (deviceId) {
-    const deviceMap = tabletBindings[deviceId];
-    const direct = deviceMap?.[buttonCode];
-    if (direct) {
-      return direct;
+  const lookupExact = (code: string): TabletButtonBinding | null => {
+    if (deviceId) {
+      const direct = tabletBindings[deviceId]?.[code];
+      if (direct) {
+        return direct;
+      }
     }
+    return tabletBindings[DEFAULT_TABLET_DEVICE_ID]?.[code] ?? null;
+  };
+
+  const exact = lookupExact(buttonCode);
+  if (exact) {
+    return exact;
   }
-  return tabletBindings[DEFAULT_TABLET_DEVICE_ID]?.[buttonCode] ?? null;
+
+  // On Linux GTK3/Wayland (WebKitGTK), the second Wacom stylus side button (BTN_STYLUS/BTN_STYLUS2)
+  // is commonly delivered as button 1 (middle), 3 (back), or 4 (forward) rather than W3C button 5.
+  if (
+    buttonCode === "stylus:button:1" ||
+    buttonCode === "stylus:button:3" ||
+    buttonCode === "stylus:button:4"
+  ) {
+    return lookupExact("stylus:button:5");
+  }
+
+  return null;
 }
 
 export function resolveTabletButtonAction(

@@ -56,8 +56,7 @@ export interface CanvasViewport {
 }
 
 export type NotebookCover =
-  | { kind: "preset"; presetId: string }
-  | { kind: "image"; assetId: string; assetRelPath?: string };
+  { kind: "preset"; presetId: string } | { kind: "image"; assetId: string; assetRelPath?: string };
 
 export type PaperPattern = "blank" | "lined" | "grid" | "dotted";
 export type PageSize = "a4" | "letter";

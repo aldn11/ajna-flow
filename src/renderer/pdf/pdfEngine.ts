@@ -8,11 +8,7 @@ export interface PdfRenderTask {
 export interface PdfDocumentHandle {
   readonly numPages: number;
   getPageSpecs(): Promise<PdfPageSizeSpec[]>;
-  renderPageToCanvas(
-    pageNumber: number,
-    canvas: HTMLCanvasElement,
-    scale: number,
-  ): PdfRenderTask;
+  renderPageToCanvas(pageNumber: number, canvas: HTMLCanvasElement, scale: number): PdfRenderTask;
   destroy(): Promise<void>;
 }
 
@@ -30,6 +26,8 @@ export function setPdfLoaderOverride(loader: PdfLoaderFn | null): void {
 }
 
 const PDF_POINTS_TO_CSS_PX = 96 / 72;
+const MAX_PDF_CANVAS_PIXEL_DIM = 2048;
+const FAST_SPEC_PAGE_THRESHOLD = 12;
 
 async function loadWithPdfJs(source: PdfSource): Promise<PdfDocumentHandle> {
   const pdfjs = await import("pdfjs-dist");
@@ -61,14 +59,36 @@ async function loadWithPdfJs(source: PdfSource): Promise<PdfDocumentHandle> {
         return cachedSpecs;
       }
       const specs: PdfPageSizeSpec[] = [];
-      for (let pageNumber = 1; pageNumber <= pdfDoc.numPages; pageNumber += 1) {
-        const page = await pdfDoc.getPage(pageNumber);
-        const viewport = page.getViewport({ scale: PDF_POINTS_TO_CSS_PX });
-        specs.push({
-          pageNumber,
-          width: Math.max(100, Math.round(viewport.width)),
-          height: Math.max(100, Math.round(viewport.height)),
-        });
+      if (pdfDoc.numPages > FAST_SPEC_PAGE_THRESHOLD) {
+        // Large PDFs (50-500+ pages): inspect page 1 once instead of parsing every page tree upfront,
+        // preventing massive memory spikes and UI freezes on open.
+        const firstPage = await pdfDoc.getPage(1);
+        let baseW = PAGE_BASE_DIMENSIONS.a4.width;
+        let baseH = PAGE_BASE_DIMENSIONS.a4.height;
+        try {
+          const viewport = firstPage.getViewport({ scale: PDF_POINTS_TO_CSS_PX });
+          baseW = Math.max(100, Math.round(viewport.width));
+          baseH = Math.max(100, Math.round(viewport.height));
+        } finally {
+          firstPage.cleanup();
+        }
+        for (let pageNumber = 1; pageNumber <= pdfDoc.numPages; pageNumber += 1) {
+          specs.push({ pageNumber, width: baseW, height: baseH });
+        }
+      } else {
+        for (let pageNumber = 1; pageNumber <= pdfDoc.numPages; pageNumber += 1) {
+          const page = await pdfDoc.getPage(pageNumber);
+          try {
+            const viewport = page.getViewport({ scale: PDF_POINTS_TO_CSS_PX });
+            specs.push({
+              pageNumber,
+              width: Math.max(100, Math.round(viewport.width)),
+              height: Math.max(100, Math.round(viewport.height)),
+            });
+          } finally {
+            page.cleanup();
+          }
+        }
       }
       cachedSpecs = specs;
       return specs;
@@ -85,23 +105,34 @@ async function loadWithPdfJs(source: PdfSource): Promise<PdfDocumentHandle> {
       const promise = (async () => {
         if (cancelled) return;
         const page = await pdfDoc.getPage(pageNumber);
-        if (cancelled) return;
-        const viewport = page.getViewport({ scale: PDF_POINTS_TO_CSS_PX * scale });
-        const pixelW = Math.max(1, Math.round(viewport.width));
-        const pixelH = Math.max(1, Math.round(viewport.height));
-        canvas.width = pixelW;
-        canvas.height = pixelH;
-        const ctx = canvas.getContext("2d");
-        if (!ctx || cancelled) return;
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        const task = page.render({ canvasContext: ctx, viewport, canvas });
-        activeRenderTask = task;
         try {
-          await task.promise;
-        } catch (err) {
-          if (!cancelled) {
-            throw err;
+          if (cancelled) return;
+          const rawViewport = page.getViewport({ scale: PDF_POINTS_TO_CSS_PX * scale });
+          const maxRawDim = Math.max(rawViewport.width, rawViewport.height, 1);
+          const clampFactor =
+            maxRawDim > MAX_PDF_CANVAS_PIXEL_DIM ? MAX_PDF_CANVAS_PIXEL_DIM / maxRawDim : 1;
+          const viewport =
+            clampFactor < 1
+              ? page.getViewport({ scale: PDF_POINTS_TO_CSS_PX * scale * clampFactor })
+              : rawViewport;
+          const pixelW = Math.max(1, Math.round(viewport.width));
+          const pixelH = Math.max(1, Math.round(viewport.height));
+          canvas.width = pixelW;
+          canvas.height = pixelH;
+          const ctx = canvas.getContext("2d");
+          if (!ctx || cancelled) return;
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          const task = page.render({ canvasContext: ctx, viewport, canvas });
+          activeRenderTask = task;
+          try {
+            await task.promise;
+          } catch (err) {
+            if (!cancelled) {
+              throw err;
+            }
           }
+        } finally {
+          page.cleanup();
         }
       })();
 

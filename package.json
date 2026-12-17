@@ -13,7 +13,9 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "check:repo": "node scripts/check-repo.mjs",
+    "check": "npm run check:repo && npm run typecheck && npm run lint && npm run format:check && npm test && cargo fmt --manifest-path src-tauri/Cargo.toml --check && cargo clippy --manifest-path src-tauri/Cargo.toml --release --all-targets -- -D warnings && cargo test --manifest-path src-tauri/Cargo.toml --release"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.5.0",

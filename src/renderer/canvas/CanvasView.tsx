@@ -1,4 +1,5 @@
 import {
+  type ChangeEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   useCallback,
@@ -7,7 +8,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { Minus, Plus, Trash2, Type, Unlink } from "lucide-react";
+import { FileText, ImagePlus, Minus, Music, Plus, Trash2, Type, Unlink } from "lucide-react";
+import { createDefaultDialogClient } from "../../adapters/tauri/dialogClient";
+import { isTauriRuntime } from "../../adapters/tauri/settingsClient";
 import { type VaultClient } from "../../adapters/tauri/vaultClient";
 import { useAudioPlayerStore } from "../../audio";
 import {
@@ -25,6 +28,7 @@ import {
   type TextFontSizePreset,
   anchorStrokeToBestCard,
   bringCardToFront,
+  chooseBestConnectorSides,
   computeDotGridSpec,
   createConnector,
   createTextCard,
@@ -89,8 +93,12 @@ type PointerGesture =
   | {
       kind: "pan";
       pointerId: number;
+      button: number;
+      startClientX: number;
+      startClientY: number;
       lastClientX: number;
       lastClientY: number;
+      moved: boolean;
     }
   | {
       kind: "drag-card";
@@ -230,10 +238,14 @@ export function CanvasView({
 }: CanvasViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const gridCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const imagePickerRef = useRef<HTMLInputElement | null>(null);
+  const pdfPickerRef = useRef<HTMLInputElement | null>(null);
+  const audioPickerRef = useRef<HTMLInputElement | null>(null);
 
   const [size, setSize] = useState<{ width: number; height: number }>({ width: 960, height: 640 });
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [selectedConnectorId, setSelectedConnectorId] = useState<string | null>(null);
+  const [connectingFromCardId, setConnectingFromCardId] = useState<string | null>(null);
   const [draftConnector, setDraftConnector] = useState<DraftConnectorState | null>(null);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [lassoSelectedIds, setLassoSelectedIds] = useState<string[]>([]);
@@ -250,6 +262,7 @@ export function CanvasView({
   } | null>(null);
 
   const gestureRef = useRef<PointerGesture | null>(null);
+  const suppressContextMenuUntilRef = useRef<number>(0);
   const lastPointerClientRef = useRef<{ clientX: number; clientY: number } | null>(null);
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
@@ -400,6 +413,9 @@ export function CanvasView({
 
   const handleOpenCardContextMenu = useCallback(
     (cardId: string, event: ReactMouseEvent<HTMLElement>) => {
+      if (Date.now() <= suppressContextMenuUntilRef.current) {
+        return;
+      }
       const rect = containerRef.current?.getBoundingClientRect();
       const x = rect ? event.clientX - rect.left : event.clientX;
       const y = rect ? event.clientY - rect.top : event.clientY;
@@ -425,12 +441,19 @@ export function CanvasView({
 
   useRegisterShortcutHandlers({ ungroupStrokes: handleUngroupShortcut }, true);
 
-  // Escape context menu, Delete selected card/connector. (Pan mode is driven by useShortcutDispatcher via panMode.)
+  // Escape context menu / connect mode, Delete selected card/connector. (Pan mode is driven by useShortcutDispatcher via panMode.)
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && contextMenu) {
-        setContextMenu(null);
-        return;
+      if (event.key === "Escape") {
+        if (connectingFromCardId) {
+          setConnectingFromCardId(null);
+          setDraftConnector(null);
+          return;
+        }
+        if (contextMenu) {
+          setContextMenu(null);
+          return;
+        }
       }
 
       if (
@@ -467,6 +490,7 @@ export function CanvasView({
       window.removeEventListener("blur", handleWindowBlur);
     };
   }, [
+    connectingFromCardId,
     contextMenu,
     selectedCardId,
     selectedConnectorId,
@@ -510,14 +534,82 @@ export function CanvasView({
     [onAppendCard, onCommitCards, onRequestSelectTool],
   );
 
-  const { isDragOver, handleDragOver, handleDragLeave, handleDrop } = useClipboardIngest({
-    enabled: editingCardId === null,
-    bundleRelPath,
-    vaultClient,
-    getInsertionWorldPoint,
-    getNextZIndex: () => getNextZIndex(cardsRef.current),
-    onCreateCard: handleCreateIngestedCard,
-  });
+  const { isDragOver, ingestFile, ingestFilePath, handleDragOver, handleDragLeave, handleDrop } =
+    useClipboardIngest({
+      enabled: editingCardId === null,
+      bundleRelPath,
+      vaultClient,
+      getInsertionWorldPoint,
+      getNextZIndex: () => getNextZIndex(cardsRef.current),
+      onCreateCard: handleCreateIngestedCard,
+    });
+
+  const handlePickNativeAsset = useCallback(
+    async (kind: "image" | "pdf" | "audio") => {
+      if (!isTauriRuntime()) {
+        if (kind === "image") imagePickerRef.current?.click();
+        else if (kind === "pdf") pdfPickerRef.current?.click();
+        else audioPickerRef.current?.click();
+        return;
+      }
+
+      const dialog = createDefaultDialogClient();
+      if (!dialog.pickFiles) return;
+
+      const options =
+        kind === "image"
+          ? {
+              title: "Add Image Card",
+              multiple: true,
+              filters: [
+                { name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif", "svg"] },
+              ],
+            }
+          : kind === "pdf"
+            ? {
+                title: "Add PDF Card",
+                multiple: false,
+                filters: [{ name: "PDF Documents", extensions: ["pdf"] }],
+              }
+            : {
+                title: "Add Audio Card",
+                multiple: false,
+                filters: [
+                  { name: "Audio Files", extensions: ["mp3", "wav", "ogg", "m4a", "webm"] },
+                ],
+              };
+
+      const paths = await dialog.pickFiles(options);
+      if (paths.length === 0) return;
+
+      const center = screenToWorld({ x: size.width / 2, y: size.height / 2 }, viewportRef.current);
+      const baseZ = getNextZIndex(cardsRef.current);
+      for (let i = 0; i < paths.length; i += 1) {
+        const filePath = paths[i];
+        if (filePath) {
+          await ingestFilePath(filePath, { x: center.x + i * 28, y: center.y + i * 28 }, baseZ + i);
+        }
+      }
+    },
+    [ingestFilePath, size.width, size.height],
+  );
+
+  const handleAssetFilePicked = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const files = event.target.files;
+      if (!files || files.length === 0) return;
+      const center = screenToWorld({ x: size.width / 2, y: size.height / 2 }, viewportRef.current);
+      const baseZ = getNextZIndex(cardsRef.current);
+      for (let i = 0; i < files.length; i += 1) {
+        const file = files[i];
+        if (file) {
+          void ingestFile(file, { x: center.x + i * 28, y: center.y + i * 28 }, baseZ + i);
+        }
+      }
+      event.target.value = "";
+    },
+    [ingestFile, size.width, size.height],
+  );
 
   // Native non-passive wheel listener: Ctrl+Wheel / trackpad pinch zooms anchored at cursor;
   // plain wheel pans unless scrolling scrollable content inside a Text Card.
@@ -553,14 +645,44 @@ export function CanvasView({
     return () => el.removeEventListener("wheel", handleNativeWheel);
   }, [onViewportChange]);
 
-  const handleSelectCard = useCallback((cardId: string) => {
+  const handleStartConnectFromCard = useCallback((cardId: string) => {
+    setConnectingFromCardId(cardId);
     setSelectedCardId(cardId);
     setSelectedConnectorId(null);
+    setEditingCardId(null);
+    setContextMenu(null);
   }, []);
+
+  const handleSelectCard = useCallback(
+    (cardId: string) => {
+      if (connectingFromCardId && connectingFromCardId !== cardId) {
+        const fromCard = cardsRef.current.find((c) => c.id === connectingFromCardId);
+        const toCard = cardsRef.current.find((c) => c.id === cardId);
+        setConnectingFromCardId(null);
+        setDraftConnector(null);
+        if (fromCard && toCard) {
+          const { fromSide, toSide } = chooseBestConnectorSides(fromCard, toCard);
+          const nextConnector = createConnector({
+            fromCardId: fromCard.id,
+            fromSide,
+            toCardId: toCard.id,
+            toSide,
+          });
+          onCommitConnectors?.([...connectorsRef.current, nextConnector]);
+          setSelectedConnectorId(nextConnector.id);
+          setSelectedCardId(null);
+          return;
+        }
+      }
+      setSelectedCardId(cardId);
+      setSelectedConnectorId(null);
+    },
+    [connectingFromCardId, onCommitConnectors],
+  );
 
   const handleCardDragStart = useCallback(
     (cardId: string, event: ReactPointerEvent<HTMLElement>) => {
-      if (panMode) return;
+      if (panMode || connectingFromCardId) return;
       const card = cardsRef.current.find((c) => c.id === cardId);
       if (!card) return;
       gestureRef.current = {
@@ -572,9 +694,10 @@ export function CanvasView({
         initialRect: { x: card.x, y: card.y, width: card.width, height: card.height },
         moved: false,
       };
-      containerRef.current?.setPointerCapture?.(event.pointerId ?? 0);
+      // Do NOT capture pointer eagerly on pointerdown; defer until drag threshold is crossed
+      // so native click/dblclick events still target the Card cleanly.
     },
-    [panMode],
+    [panMode, connectingFromCardId],
   );
 
   const handleCardResizeStart = useCallback(
@@ -636,43 +759,114 @@ export function CanvasView({
       lastPointerClientRef.current = { clientX: event.clientX, clientY: event.clientY };
       setContextMenu(null);
 
-      // Middle-mouse drag OR Pan mode (H / Space / stylus pan) + Primary drag always pans.
-      if (event.button === 1 || (panMode && (event.button ?? 0) === 0)) {
-        event.preventDefault();
+      // Middle-mouse drag, Right-mouse drag (non-pen), OR Pan mode (H / Space / stylus pan) + Primary drag pans.
+      const isRightMousePan = event.button === 2 && event.pointerType !== "pen";
+      if (event.button === 1 || isRightMousePan || (panMode && (event.button ?? 0) === 0)) {
+        if (!isRightMousePan) {
+          event.preventDefault();
+        }
         gestureRef.current = {
           kind: "pan",
           pointerId: event.pointerId ?? 0,
+          button: event.button ?? 0,
+          startClientX: event.clientX,
+          startClientY: event.clientY,
           lastClientX: event.clientX,
           lastClientY: event.clientY,
+          moved: !isRightMousePan,
         };
-        setIsPanning(true);
-        try {
-          containerRef.current?.setPointerCapture?.(event.pointerId ?? 0);
-        } catch {
-          // Ignore synthetic pointer events in tests.
+        if (!isRightMousePan) {
+          setIsPanning(true);
+          try {
+            containerRef.current?.setPointerCapture?.(event.pointerId ?? 0);
+          } catch {
+            // Ignore synthetic pointer events in tests.
+          }
         }
         return;
       }
 
       // Clicking empty canvas background in Select mode deselects any active card or connector.
       if (toolConfig.tool === "select" && (event.button ?? 0) === 0) {
+        if (connectingFromCardId) {
+          setConnectingFromCardId(null);
+          setDraftConnector(null);
+        }
         setSelectedCardId(null);
         setSelectedConnectorId(null);
         setEditingCardId(null);
       }
     },
-    [panMode, toolConfig.tool],
+    [connectingFromCardId, panMode, toolConfig.tool],
   );
 
   const handleContainerPointerMove = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       lastPointerClientRef.current = { clientX: event.clientX, clientY: event.clientY };
+
+      // Live preview arrow while in click-to-connect mode
+      if (connectingFromCardId && !gestureRef.current) {
+        const fromCard = cardsRef.current.find((c) => c.id === connectingFromCardId);
+        if (fromCard) {
+          const rect = containerRef.current?.getBoundingClientRect();
+          const vp = viewportRef.current;
+          const worldPt = screenToWorld(
+            {
+              x: rect ? event.clientX - rect.left : event.clientX,
+              y: rect ? event.clientY - rect.top : event.clientY,
+            },
+            vp,
+          );
+          const snap = findNearestPort(
+            worldPt,
+            cardsRef.current,
+            connectingFromCardId,
+            Math.max(36, 48 / vp.zoom),
+          );
+          const targetRect = snap ? cardsRef.current.find((c) => c.id === snap.cardId) : null;
+          const { fromSide } = targetRect
+            ? chooseBestConnectorSides(fromCard, targetRect)
+            : chooseBestConnectorSides(fromCard, {
+                x: worldPt.x,
+                y: worldPt.y,
+                width: 1,
+                height: 1,
+              });
+          const nextDraft: DraftConnectorState = {
+            fromCardId: connectingFromCardId,
+            fromSide,
+            currentWorld: worldPt,
+            snappedTarget: snap
+              ? { cardId: snap.cardId, side: snap.side, point: snap.point }
+              : null,
+          };
+          draftConnectorRef.current = nextDraft;
+          setDraftConnector(nextDraft);
+        }
+      }
+
       const gesture = gestureRef.current;
       if (!gesture || gesture.pointerId !== (event.pointerId ?? 0)) return;
 
       const vp = viewportRef.current;
 
       if (gesture.kind === "pan") {
+        if (!gesture.moved) {
+          const dist = Math.hypot(
+            event.clientX - gesture.startClientX,
+            event.clientY - gesture.startClientY,
+          );
+          if (dist < 3) {
+            return;
+          }
+          gesture.moved = true;
+          setIsPanning(true);
+          try {
+            containerRef.current?.setPointerCapture?.(gesture.pointerId);
+          } catch {
+            // Ignore synthetic pointer events in tests.
+          }
+        }
         const dx = event.clientX - gesture.lastClientX;
         const dy = event.clientY - gesture.lastClientY;
         gesture.lastClientX = event.clientX;
@@ -682,11 +876,23 @@ export function CanvasView({
       }
 
       if (gesture.kind === "drag-card") {
+        const screenDist = Math.hypot(
+          event.clientX - gesture.startClientX,
+          event.clientY - gesture.startClientY,
+        );
+        if (!gesture.moved && screenDist < 4) {
+          return;
+        }
+        if (!gesture.moved) {
+          gesture.moved = true;
+          try {
+            containerRef.current?.setPointerCapture?.(gesture.pointerId);
+          } catch {
+            // Ignore synthetic pointer events in tests.
+          }
+        }
         const dxWorld = (event.clientX - gesture.startClientX) / vp.zoom;
         const dyWorld = (event.clientY - gesture.startClientY) / vp.zoom;
-        if (Math.hypot(dxWorld, dyWorld) > 0.5) {
-          gesture.moved = true;
-        }
         const nextPreview = {
           cardId: gesture.cardId,
           rect: {
@@ -746,7 +952,7 @@ export function CanvasView({
         setDraftConnector(nextDraft);
       }
     },
-    [onViewportChange],
+    [connectingFromCardId, onViewportChange],
   );
 
   const finishContainerGesture = useCallback(
@@ -761,6 +967,9 @@ export function CanvasView({
       }
 
       if (gesture.kind === "pan") {
+        if (gesture.button === 2 && gesture.moved) {
+          suppressContextMenuUntilRef.current = Date.now() + 300;
+        }
         setIsPanning(false);
         return;
       }
@@ -869,13 +1078,43 @@ export function CanvasView({
     (event: ReactMouseEvent<HTMLDivElement>) => {
       if (toolConfig.tool !== "select" || panMode) return;
       const target = asHtmlElement(event.target);
-      if (target?.closest(".canvas-card") || target?.closest(".canvas-hud")) {
+      if (
+        target?.closest(".canvas-card") ||
+        target?.closest(".canvas-hud") ||
+        target?.closest(".canvas-add-bar")
+      ) {
         return;
       }
       const worldPt = getInsertionWorldPoint({
         clientX: event.clientX,
         clientY: event.clientY,
       });
+
+      // Second line of defense: if double-click coordinates fall inside an existing Card,
+      // edit/open that Card instead of creating a new overlapping Card.
+      let hitCard: CanvasCard | null = null;
+      for (const existing of cardsRef.current) {
+        if (
+          worldPt.x >= existing.x &&
+          worldPt.x <= existing.x + existing.width &&
+          worldPt.y >= existing.y &&
+          worldPt.y <= existing.y + existing.height
+        ) {
+          if (!hitCard || existing.zIndex >= hitCard.zIndex) {
+            hitCard = existing;
+          }
+        }
+      }
+      if (hitCard) {
+        setSelectedCardId(hitCard.id);
+        if (hitCard.kind === "text") {
+          setEditingCardId(hitCard.id);
+        } else if (hitCard.kind === "pdf") {
+          onOpenPinnedPdf?.(hitCard);
+        }
+        return;
+      }
+
       const card = createTextCard({
         x: worldPt.x - DEFAULT_TEXT_CARD_WIDTH / 2,
         y: worldPt.y - DEFAULT_TEXT_CARD_HEIGHT / 2,
@@ -885,14 +1124,18 @@ export function CanvasView({
       setSelectedCardId(card.id);
       setEditingCardId(card.id);
     },
-    [getInsertionWorldPoint, onCommitCards, panMode, toolConfig.tool],
+    [getInsertionWorldPoint, onCommitCards, onOpenPinnedPdf, panMode, toolConfig.tool],
   );
 
   const handleZoomByFactor = useCallback(
     (factor: number) => {
       const centerScreen: Point2D = { x: size.width / 2, y: size.height / 2 };
       onViewportChange(
-        zoomViewportAtScreenPoint(viewportRef.current, viewportRef.current.zoom * factor, centerScreen),
+        zoomViewportAtScreenPoint(
+          viewportRef.current,
+          viewportRef.current.zoom * factor,
+          centerScreen,
+        ),
       );
     },
     [onViewportChange, size.width, size.height],
@@ -949,6 +1192,10 @@ export function CanvasView({
       onPointerMove={handleContainerPointerMove}
       onPointerUp={finishContainerGesture}
       onPointerCancel={finishContainerGesture}
+      onContextMenu={(event) => {
+        // Suppress native WebKitGTK context menu on Canvas background (and after right-click pan)
+        event.preventDefault();
+      }}
       onDoubleClick={handleCanvasDoubleClick}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -998,6 +1245,7 @@ export function CanvasView({
                 onDragStart={handleCardDragStart}
                 onResizeStart={handleCardResizeStart}
                 onPortDragStart={handlePortDragStart}
+                onStartConnect={handleStartConnectFromCard}
                 onDetachStrokes={handleDetachCardStrokes}
                 onContextMenu={handleOpenCardContextMenu}
                 onDelete={handleDeleteCard}
@@ -1019,6 +1267,7 @@ export function CanvasView({
                 onDragStart={handleCardDragStart}
                 onResizeStart={handleCardResizeStart}
                 onPortDragStart={handlePortDragStart}
+                onStartConnect={handleStartConnectFromCard}
                 onDetachStrokes={handleDetachCardStrokes}
                 onContextMenu={handleOpenCardContextMenu}
                 onDelete={handleDeleteCard}
@@ -1042,6 +1291,7 @@ export function CanvasView({
                 onDragStart={handleCardDragStart}
                 onResizeStart={handleCardResizeStart}
                 onPortDragStart={handlePortDragStart}
+                onStartConnect={handleStartConnectFromCard}
                 onDetachStrokes={handleDetachCardStrokes}
                 onContextMenu={handleOpenCardContextMenu}
                 onDelete={handleDeleteCard}
@@ -1063,6 +1313,7 @@ export function CanvasView({
                 onDragStart={handleCardDragStart}
                 onResizeStart={handleCardResizeStart}
                 onPortDragStart={handlePortDragStart}
+                onStartConnect={handleStartConnectFromCard}
                 onDetachStrokes={handleDetachCardStrokes}
                 onContextMenu={handleOpenCardContextMenu}
                 onDelete={handleDeleteCard}
@@ -1133,12 +1384,107 @@ export function CanvasView({
         </div>
       )}
 
+      {connectingFromCardId && (
+        <div className="canvas-connect-hint" role="status" aria-live="polite">
+          <span>Click another Card to connect an arrow</span>
+          <button
+            type="button"
+            className="vault-mini-button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setConnectingFromCardId(null);
+              setDraftConnector(null);
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {/* Hidden file pickers for native Add Card buttons */}
+      <input
+        ref={imagePickerRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="visually-hidden"
+        aria-label="Add Image Card"
+        onChange={handleAssetFilePicked}
+      />
+      <input
+        ref={pdfPickerRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        className="visually-hidden"
+        aria-label="Add PDF Card"
+        onChange={handleAssetFilePicked}
+      />
+      <input
+        ref={audioPickerRef}
+        type="file"
+        accept="audio/*,.mp3,.wav,.ogg,.m4a,.webm"
+        className="visually-hidden"
+        aria-label="Add Audio Card"
+        onChange={handleAssetFilePicked}
+      />
+
+      {/* Native Add Card Dock (bottom-left) */}
+      <div
+        className="canvas-add-bar"
+        role="toolbar"
+        aria-label="Add Card"
+        onPointerDown={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          className="canvas-hud-btn"
+          title="Add Text Card"
+          aria-label="Add Text Card"
+          onClick={handleCreateTextCardAtCenter}
+        >
+          <Type size={14} aria-hidden="true" />
+          <span>Text Card</span>
+        </button>
+        <button
+          type="button"
+          className="canvas-hud-btn"
+          title="Add Image Card"
+          aria-label="Add Image Card"
+          onClick={() => void handlePickNativeAsset("image")}
+        >
+          <ImagePlus size={14} aria-hidden="true" />
+          <span>Image</span>
+        </button>
+        <button
+          type="button"
+          className="canvas-hud-btn"
+          title="Add Pinned PDF Card"
+          aria-label="Add PDF Card"
+          onClick={() => void handlePickNativeAsset("pdf")}
+        >
+          <FileText size={14} aria-hidden="true" />
+          <span>PDF</span>
+        </button>
+        <button
+          type="button"
+          className="canvas-hud-btn"
+          title="Add Audio Card"
+          aria-label="Add Audio Card"
+          onClick={() => void handlePickNativeAsset("audio")}
+        >
+          <Music size={14} aria-hidden="true" />
+          <span>Audio</span>
+        </button>
+      </div>
+
       {/* Zoom & Card HUD */}
       <div
         className="canvas-hud"
         role="toolbar"
         aria-label="Canvas Controls"
         onPointerDown={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
       >
         <button
           type="button"

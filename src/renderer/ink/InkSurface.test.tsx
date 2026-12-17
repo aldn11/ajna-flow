@@ -259,6 +259,58 @@ describe("InkSurface, Multi-Layer Renderer & Undo/Redo", () => {
     expect(onCommitErase.mock.calls[0]?.[1]).toEqual(["s-1"]);
   });
 
+  it("commits Hold-to-Erase even when the momentary eraser tool reverts to pen before pointerup", () => {
+    const stroke: Stroke = {
+      id: "s-hold-1",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      tool: "pen",
+      color: "#ffffff",
+      size: 4,
+      opacity: 1,
+      smoothing: 0,
+      points: [
+        { x: 0, y: 50, pressure: 0.5, tiltX: 0, tiltY: 0, t: 0 },
+        { x: 100, y: 50, pressure: 0.5, tiltX: 0, tiltY: 0, t: 10 },
+      ],
+      anchor: { kind: "free" },
+    };
+
+    const onCommitErase = vi.fn();
+    const { rerender } = render(
+      <InkSurface
+        strokes={[stroke]}
+        toolConfig={makePenConfig({ tool: "eraser", size: 20, eraserMode: "stroke" })}
+        width={800}
+        height={600}
+        onCommitErase={onCommitErase}
+      />,
+    );
+
+    const activeCanvas = screen.getByLabelText("Ink Drawing Surface");
+    dispatchPointer(activeCanvas, "pointerdown", { clientX: 50, clientY: 20 });
+    dispatchPointer(activeCanvas, "pointermove", { clientX: 50, clientY: 80 });
+
+    // Simulate releasing the Hold-to-Erase stylus button before lifting the pen tip
+    rerender(
+      <InkSurface
+        strokes={[stroke]}
+        toolConfig={makePenConfig({ tool: "pen" })}
+        width={800}
+        height={600}
+        onCommitErase={onCommitErase}
+      />,
+    );
+
+    expect(onCommitErase).toHaveBeenCalledTimes(1);
+    expect(onCommitErase.mock.calls[0]?.[0]).toEqual([]);
+    expect(onCommitErase.mock.calls[0]?.[1]).toEqual(["s-hold-1"]);
+
+    // Subsequent pointerup should not double-commit or draw a stray stroke
+    dispatchPointer(activeCanvas, "pointerup", { clientX: 50, clientY: 80 });
+    expect(onCommitErase).toHaveBeenCalledTimes(1);
+  });
+
   it("animates ephemeral Laser trails via requestAnimationFrame, auto-stops after ~1.5s, and never commits", () => {
     const rafCallbacks: FrameRequestCallback[] = [];
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {

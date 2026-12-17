@@ -1,3 +1,4 @@
+pub mod event_bridge;
 pub mod libwacom;
 pub mod stub;
 

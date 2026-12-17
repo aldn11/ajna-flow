@@ -54,10 +54,7 @@ function clipSegmentToRect(
 
 function isPointInsideRect(pt: Point2D, rect: CardRect): boolean {
   return (
-    pt.x >= rect.x &&
-    pt.x <= rect.x + rect.width &&
-    pt.y >= rect.y &&
-    pt.y <= rect.y + rect.height
+    pt.x >= rect.x && pt.x <= rect.x + rect.width && pt.y >= rect.y && pt.y <= rect.y + rect.height
   );
 }
 
@@ -157,7 +154,10 @@ export function findBestAnchorCard(
     } else if (Math.abs(diff) <= EPSILON) {
       // Chronological tie-breaker: first card touched along the stroke wins.
       const touchDiff = metrics.firstTouchParam - bestFirstTouch;
-      if (touchDiff < -EPSILON || (Math.abs(touchDiff) <= EPSILON && card.zIndex > bestCard.zIndex)) {
+      if (
+        touchDiff < -EPSILON ||
+        (Math.abs(touchDiff) <= EPSILON && card.zIndex > bestCard.zIndex)
+      ) {
         bestCard = card;
         bestOverlap = metrics.overlapLength;
         bestFirstTouch = metrics.firstTouchParam;
@@ -204,10 +204,7 @@ export function toWorldPoints(
  * Auto-anchors a freshly committed world-space Stroke to the highest-overlap Card,
  * or keeps it free in world coordinates if it intersects zero Cards.
  */
-export function anchorStrokeToBestCard(
-  worldStroke: Stroke,
-  cards: readonly CanvasCard[],
-): Stroke {
+export function anchorStrokeToBestCard(worldStroke: Stroke, cards: readonly CanvasCard[]): Stroke {
   const bestCard = findBestAnchorCard(worldStroke.points, cards);
   if (!bestCard) {
     return worldStroke.anchor.kind === "free"
@@ -359,9 +356,7 @@ export function deleteCardsWithAnchoredStrokes(
 ): { cards: CanvasCard[]; strokes: Stroke[] } {
   return {
     cards: cards.filter((c) => !cardIds.has(c.id)),
-    strokes: strokes.filter(
-      (s) => !(s.anchor.kind === "card" && cardIds.has(s.anchor.cardId)),
-    ),
+    strokes: strokes.filter((s) => !(s.anchor.kind === "card" && cardIds.has(s.anchor.cardId))),
   };
 }
 

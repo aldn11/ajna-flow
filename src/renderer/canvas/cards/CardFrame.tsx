@@ -5,7 +5,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { Trash2, Unlink } from "lucide-react";
+import { ArrowUpRight, Trash2, Unlink } from "lucide-react";
 import {
   ANCHOR_SIDES,
   type AnchorSide,
@@ -27,8 +27,8 @@ export interface CommonCardActionProps {
     event: ReactPointerEvent<HTMLElement>,
   ) => void;
   onPortDragStart?:
-    | ((cardId: string, side: AnchorSide, event: ReactPointerEvent<HTMLElement>) => void)
-    | undefined;
+    ((cardId: string, side: AnchorSide, event: ReactPointerEvent<HTMLElement>) => void) | undefined;
+  onStartConnect?: ((cardId: string) => void) | undefined;
   onDetachStrokes?: ((cardId: string) => void) | undefined;
   onContextMenu?: ((cardId: string, event: ReactMouseEvent<HTMLElement>) => void) | undefined;
   onDelete: (cardId: string) => void;
@@ -70,6 +70,7 @@ export function CardFrame({
   onDragStart,
   onResizeStart,
   onPortDragStart,
+  onStartConnect,
   onDetachStrokes,
   onContextMenu,
   onDelete,
@@ -119,6 +120,21 @@ export function CardFrame({
     >
       {renderFloatingActions && (
         <div className="card-floating-actions" onPointerDown={(e) => e.stopPropagation()}>
+          {onStartConnect && (
+            <button
+              type="button"
+              className="card-action-pill"
+              aria-label="Connect arrow to another Card"
+              title="Connect arrow to another Card (click then choose target Card)"
+              onClick={(e) => {
+                e.stopPropagation();
+                onStartConnect(card.id);
+              }}
+            >
+              <ArrowUpRight size={12} aria-hidden="true" />
+              <span>Connect</span>
+            </button>
+          )}
           {anchoredStrokeCount > 0 && onDetachStrokes && (
             <button
               type="button"

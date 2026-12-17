@@ -26,6 +26,7 @@ export function AudioCardView({
   onDragStart,
   onResizeStart,
   onPortDragStart,
+  onStartConnect,
   onDetachStrokes,
   onContextMenu,
   onDelete,
@@ -80,6 +81,7 @@ export function AudioCardView({
       onDragStart={onDragStart}
       onResizeStart={onResizeStart}
       onPortDragStart={onPortDragStart}
+      onStartConnect={onStartConnect}
       onDetachStrokes={onDetachStrokes}
       onContextMenu={onContextMenu}
       onDelete={onDelete}

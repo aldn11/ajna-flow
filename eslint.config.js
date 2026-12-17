@@ -25,5 +25,41 @@ export default tseslint.config(
       "@typescript-eslint/no-non-null-assertion": "error",
     },
   },
+  {
+    files: ["src/domain/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            { name: "react", message: "src/domain/ must remain pure TypeScript without React." },
+            {
+              name: "react-dom",
+              message: "src/domain/ must remain pure TypeScript without React DOM.",
+            },
+            {
+              name: "zustand",
+              message: "src/domain/ must remain pure TypeScript without Zustand.",
+            },
+          ],
+          patterns: [
+            {
+              group: ["@tauri-apps/*"],
+              message: "src/domain/ must remain pure TypeScript without Tauri dependencies.",
+            },
+          ],
+        },
+      ],
+      "no-restricted-globals": [
+        "error",
+        "window",
+        "document",
+        "navigator",
+        "localStorage",
+        "sessionStorage",
+      ],
+    },
+  },
   eslintConfigPrettier,
 );

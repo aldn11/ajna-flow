@@ -1,4 +1,10 @@
-import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Spline, Tag, Trash2 } from "lucide-react";
 import {
   type AnchorSide,
@@ -129,10 +135,7 @@ export function ConnectorLayer({
     onUpdateLabel(connectorId, draftLabel.trim());
   };
 
-  const handleLabelKeyDown = (
-    event: ReactKeyboardEvent<HTMLInputElement>,
-    connectorId: string,
-  ) => {
+  const handleLabelKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>, connectorId: string) => {
     if (event.key === "Enter") {
       event.preventDefault();
       commitLabel(connectorId);
@@ -153,7 +156,8 @@ export function ConnectorLayer({
       <svg className="connector-svg" overflow="visible">
         {renderedConnectors.map(({ connector, geometry }) => {
           const isSelected = selectedConnectorId === connector.id;
-          const strokeColor = connector.color ?? (isSelected ? "var(--accent)" : "var(--text-secondary)");
+          const strokeColor =
+            connector.color ?? (isSelected ? "var(--accent)" : "var(--text-secondary)");
 
           return (
             <g

@@ -1,15 +1,6 @@
-import {
-  type EntityMetadata,
-  generateUuidV7,
-} from "../common";
-import {
-  type TextFontSizePreset,
-  sanitizeCardHtml,
-} from "../canvas/cards";
-import {
-  type Stroke,
-  parseStoredStrokes,
-} from "../ink-engine/types";
+import { type EntityMetadata, generateUuidV7 } from "../common";
+import { type TextFontSizePreset, sanitizeCardHtml } from "../canvas/cards";
+import { type Stroke, parseStoredStrokes } from "../ink-engine/types";
 import {
   DEFAULT_PAPER_TEMPLATE,
   type PageOrientation,
@@ -96,9 +87,7 @@ const FALLBACK_COVER_PRESET: NotebookCoverPreset = {
 };
 
 export function getCoverPresetById(presetId: string): NotebookCoverPreset {
-  return (
-    NOTEBOOK_COVER_PRESETS.find((preset) => preset.id === presetId) ?? FALLBACK_COVER_PRESET
-  );
+  return NOTEBOOK_COVER_PRESETS.find((preset) => preset.id === presetId) ?? FALLBACK_COVER_PRESET;
 }
 
 export interface PaperColorPalette {
@@ -247,11 +236,7 @@ export function createPdfPage(input: CreatePdfPageInput): Page {
   };
 }
 
-export function addPage(
-  pages: readonly Page[],
-  newPage: Page,
-  insertAtIndex?: number,
-): Page[] {
+export function addPage(pages: readonly Page[], newPage: Page, insertAtIndex?: number): Page[] {
   if (insertAtIndex === undefined || insertAtIndex >= pages.length) {
     return [...pages, newPage];
   }
@@ -303,11 +288,7 @@ export function duplicatePage(
   return addPage(pages, duplicated, index + 1);
 }
 
-export function reorderPage(
-  pages: readonly Page[],
-  fromIndex: number,
-  toIndex: number,
-): Page[] {
+export function reorderPage(pages: readonly Page[], fromIndex: number, toIndex: number): Page[] {
   if (
     fromIndex < 0 ||
     fromIndex >= pages.length ||
@@ -562,8 +543,11 @@ export function parseStoredPageBlocks(raw: unknown): PageBlock[] {
         ? Math.max(MIN_PAGE_BLOCK_HEIGHT, item.height)
         : 110;
     const zIndex =
-      typeof item.zIndex === "number" && Number.isFinite(item.zIndex) ? item.zIndex : result.length + 1;
-    const createdAt = typeof item.createdAt === "string" ? item.createdAt : new Date().toISOString();
+      typeof item.zIndex === "number" && Number.isFinite(item.zIndex)
+        ? item.zIndex
+        : result.length + 1;
+    const createdAt =
+      typeof item.createdAt === "string" ? item.createdAt : new Date().toISOString();
     const updatedAt = typeof item.updatedAt === "string" ? item.updatedAt : createdAt;
 
     if (item.kind === "text") {
@@ -624,7 +608,8 @@ export function parseStoredPages(
     if (!isRecord(item) || typeof item.id !== "string") {
       continue;
     }
-    const createdAt = typeof item.createdAt === "string" ? item.createdAt : new Date().toISOString();
+    const createdAt =
+      typeof item.createdAt === "string" ? item.createdAt : new Date().toISOString();
     const updatedAt = typeof item.updatedAt === "string" ? item.updatedAt : createdAt;
 
     let background: PageBackground = { kind: "template", template: { ...fallbackTemplate } };

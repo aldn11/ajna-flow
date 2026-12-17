@@ -2,7 +2,9 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { InMemorySettingsClient } from "../../adapters/tauri/settingsClient";
+import { InMemoryTabletClient } from "../../adapters/tauri/tabletClient";
 import { useSettingsStore } from "../stores/settingsStore";
+import { useTabletStore } from "../stores/tabletStore";
 import { useTabsStore } from "../stores/tabsStore";
 import { useToastStore } from "../stores/toastStore";
 import { useVaultStore } from "../stores/vaultStore";
@@ -11,6 +13,7 @@ import { AppShell } from "./AppShell";
 describe("SettingsModal and Theme persistence", () => {
   beforeEach(() => {
     useSettingsStore.getState().reset();
+    useTabletStore.getState().reset();
     useTabsStore.getState().reset();
     useToastStore.getState().clearToasts();
     useVaultStore.getState().reset();
@@ -83,5 +86,42 @@ describe("SettingsModal and Theme persistence", () => {
       "aria-pressed",
       "false",
     );
+  });
+
+  it("detects connected Tablet Profile on startup and supports Rescan Devices in Settings", async () => {
+    const user = userEvent.setup();
+    const settingsClient = new InMemorySettingsClient();
+    const tabletClient = new InMemoryTabletClient([
+      {
+        deviceId: "056a:0374",
+        name: "Wacom Intuos S",
+        vendor: "Wacom",
+        stylusName: "Wacom Pen 4K",
+        stylusButtonCount: 2,
+        padButtonCount: 4,
+        supportsPressure: true,
+        supportsTilt: false,
+        detectedVia: "libwacom",
+      },
+    ]);
+
+    render(<AppShell settingsClient={settingsClient} tabletClient={tabletClient} />);
+
+    await waitFor(() => {
+      expect(useTabletStore.getState().profiles).toHaveLength(1);
+    });
+
+    await user.click(screen.getByRole("button", { name: "Open Settings" }));
+    await user.click(screen.getByRole("button", { name: "Shortcuts & Tablet" }));
+
+    expect(screen.getByText(/Connected: Wacom Intuos S/)).toBeInTheDocument();
+    expect(screen.getByText(/2 stylus buttons, 4 pad buttons/)).toBeInTheDocument();
+
+    tabletClient.setProfiles([]);
+    await user.click(screen.getByRole("button", { name: "Rescan Devices" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("No drawing tablet detected")).toBeInTheDocument();
+    });
   });
 });

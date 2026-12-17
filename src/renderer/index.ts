@@ -13,6 +13,13 @@ export {
 export { PdfPageRenderer, type PdfPageRendererProps } from "./pdf/PdfPageRenderer";
 export { PinnedPdfView, type PinnedPdfViewProps } from "./pdf/PinnedPdfView";
 export { asHtmlElement, isEditableTarget } from "./dom/isEditableTarget";
+export {
+  executeShortcutAction,
+  useRegisterShortcutHandlers,
+  useShortcutDispatcher,
+  type DocumentShortcutHandlers,
+  type UseShortcutDispatcherOptions,
+} from "./input/useShortcutDispatcher";
 export { InkSurface, type InkSurfaceProps } from "./ink/InkSurface";
 export {
   clearPencilGrainCache,

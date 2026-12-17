@@ -1,22 +1,27 @@
+pub mod tablet;
 pub mod vault;
 
 use crate::settings::{AppSettings, SettingsError, SettingsStore};
+use crate::tablet::TabletInspector;
 use crate::vault::{VaultError, VaultRepository};
 use std::sync::{Arc, RwLock};
 use tauri::State;
 
 pub struct AppState {
     pub settings: Arc<dyn SettingsStore>,
+    pub tablet_inspector: Arc<dyn TabletInspector>,
     active_vault: RwLock<Option<Arc<dyn VaultRepository>>>,
 }
 
 impl AppState {
     pub fn new(
         settings: Arc<dyn SettingsStore>,
+        tablet_inspector: Arc<dyn TabletInspector>,
         initial_vault: Option<Arc<dyn VaultRepository>>,
     ) -> Self {
         Self {
             settings,
+            tablet_inspector,
             active_vault: RwLock::new(initial_vault),
         }
     }

@@ -234,6 +234,38 @@ export {
 } from "./settings";
 
 export {
+  ACTION_REGISTRY,
+  DEFAULT_TABLET_DEVICE_ID,
+  INITIAL_MOMENTARY_HOLD_STATE,
+  STYLUS_SIDE_BUTTON_BITS,
+  beginMomentaryHold,
+  buildDefaultButtonSlots,
+  endMomentaryHold,
+  extractStylusSideButtonsFromBitmask,
+  findShortcutConflicts,
+  formatButtonCodeLabel,
+  formatKeyboardEventToChord,
+  formatStylusButtonCode,
+  getActionDefinition,
+  isActionId,
+  lookupTabletButtonBinding,
+  normalizeChordString,
+  parseStylusButtonCode,
+  resolveActionForChord,
+  resolveEffectiveShortcuts,
+  resolveTabletButtonAction,
+  type ActionCategory,
+  type ActionDefinition,
+  type ActionId,
+  type KeyEventLike,
+  type MomentaryHoldEntry,
+  type MomentaryHoldTarget,
+  type MomentaryToolHoldState,
+  type ResolvedTabletBinding,
+  type TabletButtonSlot,
+} from "./shortcuts";
+
+export {
   DEFAULT_NOTEBOOK_COVER,
   DEFAULT_PAPER_TEMPLATE,
   bundleDirName,

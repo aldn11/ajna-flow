@@ -1,11 +1,13 @@
 pub mod commands;
 pub mod settings;
+pub mod tablet;
 pub mod vault;
 
 use chrono::Utc;
 use commands::AppState;
 use settings::{InMemorySettingsStore, JsonSettingsStore, SettingsStore};
 use std::sync::Arc;
+use tablet::{LibwacomInspector, TabletInspector};
 use uuid::Uuid;
 use vault::{expand_vault_path, FsVaultRepository, VaultRepository};
 
@@ -47,8 +49,9 @@ fn try_open_initial_vault(settings_store: &dyn SettingsStore) -> Option<Arc<dyn 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let settings_store = build_default_settings_store();
+    let tablet_inspector: Arc<dyn TabletInspector> = Arc::new(LibwacomInspector::default());
     let initial_vault = try_open_initial_vault(settings_store.as_ref());
-    let app_state = AppState::new(settings_store, initial_vault);
+    let app_state = AppState::new(settings_store, tablet_inspector, initial_vault);
 
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -57,6 +60,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::load_settings,
             commands::save_settings,
+            commands::tablet::detect_tablets,
             commands::vault::vault_open,
             commands::vault::vault_list_tree,
             commands::vault::vault_create_folder,

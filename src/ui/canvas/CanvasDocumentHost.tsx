@@ -11,12 +11,13 @@ import {
   type Stroke,
   canRedo,
   canUndo,
+  clampZoom,
   normalizeViewport,
   parseStoredCards,
   parseStoredConnectors,
   parseStoredStrokes,
 } from "../../domain";
-import { CanvasView, isEditableTarget } from "../../renderer";
+import { CanvasView, useRegisterShortcutHandlers } from "../../renderer";
 import { InkToolbar } from "../ink/InkToolbar";
 import {
   type CanvasHistorySnapshot,
@@ -305,28 +306,31 @@ export function CanvasDocumentHost({
     [documentId],
   );
 
-  useEffect(() => {
-    if (modalOpen) return;
+  const handleZoomIn = useCallback(() => {
+    const current = useCanvasViewportStore.getState().viewports[documentId] ?? viewport;
+    handleViewportChange({ ...current, zoom: clampZoom(current.zoom * 1.15) });
+  }, [documentId, viewport, handleViewportChange]);
 
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!event.ctrlKey || event.altKey || event.metaKey) return;
-      if (isEditableTarget(event.target)) {
-        return;
-      }
+  const handleZoomOut = useCallback(() => {
+    const current = useCanvasViewportStore.getState().viewports[documentId] ?? viewport;
+    handleViewportChange({ ...current, zoom: clampZoom(current.zoom / 1.15) });
+  }, [documentId, viewport, handleViewportChange]);
 
-      const key = event.key.toLowerCase();
-      if (key === "z" && !event.shiftKey) {
-        event.preventDefault();
-        handleUndo();
-      } else if ((key === "z" && event.shiftKey) || (key === "y" && !event.shiftKey)) {
-        event.preventDefault();
-        handleRedo();
-      }
-    };
+  const handleZoomReset = useCallback(() => {
+    const current = useCanvasViewportStore.getState().viewports[documentId] ?? viewport;
+    handleViewportChange({ ...current, zoom: 1 });
+  }, [documentId, viewport, handleViewportChange]);
 
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [modalOpen, handleUndo, handleRedo]);
+  useRegisterShortcutHandlers(
+    {
+      undo: handleUndo,
+      redo: handleRedo,
+      zoomIn: handleZoomIn,
+      zoomOut: handleZoomOut,
+      zoomReset: handleZoomReset,
+    },
+    !modalOpen,
+  );
 
   const bundleRelPath = openDocRecord?.bundleRelPath ?? "";
 

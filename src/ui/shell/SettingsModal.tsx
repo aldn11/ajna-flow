@@ -2,8 +2,10 @@ import { type ComponentType, useEffect, useState } from "react";
 import { Folder, FolderOpen, Keyboard, Moon, Palette, Sun, X } from "lucide-react";
 import { type DialogClient } from "../../adapters/tauri/dialogClient";
 import { type SettingsClient } from "../../adapters/tauri/settingsClient";
+import { type TabletClient } from "../../adapters/tauri/tabletClient";
 import { type VaultClient } from "../../adapters/tauri/vaultClient";
 import { type ThemeMode } from "../../domain/settings";
+import { ShortcutsAndTabletTab } from "../settings/ShortcutsAndTabletTab";
 import { type SettingsSection, useSettingsStore } from "../stores/settingsStore";
 import { useToastStore } from "../stores/toastStore";
 import { formatVaultError, useVaultStore } from "../stores/vaultStore";
@@ -12,6 +14,7 @@ export interface SettingsModalProps {
   settingsClient: SettingsClient;
   vaultClient: VaultClient;
   dialogClient: DialogClient;
+  tabletClient: TabletClient;
 }
 
 const NAV_ITEMS: ReadonlyArray<{
@@ -24,7 +27,12 @@ const NAV_ITEMS: ReadonlyArray<{
   { id: "shortcuts", label: "Shortcuts & Tablet", Icon: Keyboard },
 ];
 
-export function SettingsModal({ settingsClient, vaultClient, dialogClient }: SettingsModalProps) {
+export function SettingsModal({
+  settingsClient,
+  vaultClient,
+  dialogClient,
+  tabletClient,
+}: SettingsModalProps) {
   const modalOpen = useSettingsStore((state) => state.modalOpen);
   const activeSection = useSettingsStore((state) => state.activeSection);
   const settings = useSettingsStore((state) => state.settings);
@@ -41,6 +49,9 @@ export function SettingsModal({ settingsClient, vaultClient, dialogClient }: Set
       return;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) {
+        return;
+      }
       if (event.key === "Escape") {
         event.preventDefault();
         closeModal();
@@ -171,12 +182,10 @@ export function SettingsModal({ settingsClient, vaultClient, dialogClient }: Set
             )}
 
             {activeSection === "shortcuts" && (
-              <div>
-                <h3>Shortcuts &amp; Tablet</h3>
-                <p className="settings-description">
-                  Configure keyboard shortcuts and detected Tablet Profile button bindings.
-                </p>
-              </div>
+              <ShortcutsAndTabletTab
+                settingsClient={settingsClient}
+                tabletClient={tabletClient}
+              />
             )}
           </section>
         </div>

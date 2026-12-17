@@ -26,7 +26,7 @@ import { useSettingsStore } from "../../ui/stores/settingsStore";
 import { useTabsStore } from "../../ui/stores/tabsStore";
 import { useVaultStore } from "../../ui/stores/vaultStore";
 import { useAssetUrl } from "../canvas/useAssetUrl";
-import { isEditableTarget } from "../dom/isEditableTarget";
+import { useRegisterShortcutHandlers } from "../input/useShortcutDispatcher";
 import { NotebookView } from "../notebook/NotebookView";
 import { type PdfDocumentHandle, loadPdfDocument } from "./pdfEngine";
 import { PdfPageRenderer } from "./PdfPageRenderer";
@@ -264,23 +264,13 @@ export function PinnedPdfView({
     }
   }, [tabId, redoHistoryStore, scheduleOverlaySave]);
 
-  useEffect(() => {
-    if (modalOpen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!event.ctrlKey || event.altKey || event.metaKey) return;
-      if (isEditableTarget(event.target)) return;
-      const key = event.key.toLowerCase();
-      if (key === "z" && !event.shiftKey) {
-        event.preventDefault();
-        handleUndo();
-      } else if ((key === "z" && event.shiftKey) || (key === "y" && !event.shiftKey)) {
-        event.preventDefault();
-        handleRedo();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [modalOpen, handleUndo, handleRedo]);
+  useRegisterShortcutHandlers(
+    {
+      undo: handleUndo,
+      redo: handleRedo,
+    },
+    !modalOpen,
+  );
 
   const renderPdfBackground = useCallback(
     (page: Page, width: number, height: number, zoom: number) => {

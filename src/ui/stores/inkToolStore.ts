@@ -25,12 +25,14 @@ export type ToolSettingsMap = Record<ConfigurableInkTool, PerToolSettings>;
 
 export interface InkToolState {
   activeTool: InkToolKind;
+  panMode: boolean;
   eraserMode: EraserMode;
   highlighterStraightLine: boolean;
   colorSwatches: string[];
   activeSwatchIndex: number;
   toolSettings: ToolSettingsMap;
   setActiveTool: (tool: InkToolKind) => void;
+  setPanMode: (enabled: boolean) => void;
   setEraserMode: (mode: EraserMode) => void;
   setHighlighterStraightLine: (enabled: boolean) => void;
   setColor: (color: string) => void;
@@ -116,6 +118,7 @@ function createDefaultToolSettings(defaultSmoothing: number = DEFAULT_SMOOTHING)
 function createInitialState() {
   return {
     activeTool: "pen" as InkToolKind,
+    panMode: false,
     eraserMode: "precision" as EraserMode,
     highlighterStraightLine: false,
     colorSwatches: [...DEFAULT_COLOR_SWATCHES],
@@ -127,7 +130,9 @@ function createInitialState() {
 export const useInkToolStore = create<InkToolState>((set, get) => ({
   ...createInitialState(),
 
-  setActiveTool: (tool) => set({ activeTool: tool }),
+  setActiveTool: (tool) => set({ activeTool: tool, panMode: false }),
+
+  setPanMode: (enabled) => set({ panMode: enabled }),
 
   setEraserMode: (mode) => set({ eraserMode: mode }),
 

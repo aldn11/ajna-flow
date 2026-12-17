@@ -19,3 +19,11 @@ export {
   createDefaultDialogClient,
   type DialogClient,
 } from "./tauri/dialogClient";
+
+export {
+  InMemoryTabletClient,
+  TauriTabletClient,
+  createDefaultTabletClient,
+  type TabletClient,
+  type TabletProfile,
+} from "./tauri/tabletClient";

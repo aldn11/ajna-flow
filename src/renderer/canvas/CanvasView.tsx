@@ -46,6 +46,8 @@ import {
   zoomViewportAtScreenPoint,
 } from "../../domain";
 import { asHtmlElement, isEditableTarget } from "../dom/isEditableTarget";
+import { useRegisterShortcutHandlers } from "../input/useShortcutDispatcher";
+import { useInkToolStore } from "../../ui/stores/inkToolStore";
 import { InkSurface } from "../ink/InkSurface";
 import { type SurfaceTone } from "../ink/strokeRenderer";
 import { ConnectorLayer, type DraftConnectorState } from "./ConnectorLayer";
@@ -240,7 +242,7 @@ export function CanvasView({
     x: number;
     y: number;
   } | null>(null);
-  const [spacePressed, setSpacePressed] = useState(false);
+  const panMode = useInkToolStore((s) => s.panMode);
   const [isPanning, setIsPanning] = useState(false);
   const [liveCardPreview, setLiveCardPreview] = useState<{
     cardId: string;
@@ -406,45 +408,29 @@ export function CanvasView({
     [],
   );
 
-  // Spacebar temporary pan mode, Ctrl+Shift+G detach shortcut, Escape context menu, Delete selected card.
+  const handleUngroupShortcut = useCallback(() => {
+    if (lassoSelectedIds.length > 0) {
+      const hasAnchored = strokesRef.current.some(
+        (s) => lassoSelectedIds.includes(s.id) && s.anchor.kind === "card",
+      );
+      if (hasAnchored) {
+        handleDetachSelectedStrokes(lassoSelectedIds);
+        return;
+      }
+    }
+    if (selectedCardId && getAnchoredStrokeCount(strokesRef.current, selectedCardId) > 0) {
+      handleDetachCardStrokes(selectedCardId);
+    }
+  }, [lassoSelectedIds, selectedCardId, handleDetachSelectedStrokes, handleDetachCardStrokes]);
+
+  useRegisterShortcutHandlers({ ungroupStrokes: handleUngroupShortcut }, true);
+
+  // Escape context menu, Delete selected card/connector. (Pan mode is driven by useShortcutDispatcher via panMode.)
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && contextMenu) {
         setContextMenu(null);
         return;
-      }
-
-      if (event.code === "Space" && !isEditableTarget(event.target)) {
-        if (!event.repeat) {
-          setSpacePressed(true);
-        }
-        event.preventDefault();
-        return;
-      }
-
-      if (
-        event.ctrlKey &&
-        event.shiftKey &&
-        !event.altKey &&
-        !event.metaKey &&
-        event.key.toLowerCase() === "g" &&
-        !isEditableTarget(event.target)
-      ) {
-        if (lassoSelectedIds.length > 0) {
-          const hasAnchored = strokesRef.current.some(
-            (s) => lassoSelectedIds.includes(s.id) && s.anchor.kind === "card",
-          );
-          if (hasAnchored) {
-            event.preventDefault();
-            handleDetachSelectedStrokes(lassoSelectedIds);
-            return;
-          }
-        }
-        if (selectedCardId && getAnchoredStrokeCount(strokesRef.current, selectedCardId) > 0) {
-          event.preventDefault();
-          handleDetachCardStrokes(selectedCardId);
-          return;
-        }
       }
 
       if (
@@ -468,25 +454,16 @@ export function CanvasView({
       }
     };
 
-    const handleKeyUp = (event: KeyboardEvent) => {
-      if (event.code === "Space") {
-        setSpacePressed(false);
-      }
-    };
-
     const handleWindowBlur = () => {
-      setSpacePressed(false);
       setIsPanning(false);
       setContextMenu(null);
       gestureRef.current = null;
     };
 
     window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("keyup", handleKeyUp);
     window.addEventListener("blur", handleWindowBlur);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("blur", handleWindowBlur);
     };
   }, [
@@ -583,7 +560,7 @@ export function CanvasView({
 
   const handleCardDragStart = useCallback(
     (cardId: string, event: ReactPointerEvent<HTMLElement>) => {
-      if (spacePressed) return;
+      if (panMode) return;
       const card = cardsRef.current.find((c) => c.id === cardId);
       if (!card) return;
       gestureRef.current = {
@@ -597,12 +574,12 @@ export function CanvasView({
       };
       containerRef.current?.setPointerCapture?.(event.pointerId ?? 0);
     },
-    [spacePressed],
+    [panMode],
   );
 
   const handleCardResizeStart = useCallback(
     (cardId: string, corner: CardResizeCorner, event: ReactPointerEvent<HTMLElement>) => {
-      if (spacePressed) return;
+      if (panMode) return;
       const card = cardsRef.current.find((c) => c.id === cardId);
       if (!card) return;
       gestureRef.current = {
@@ -618,12 +595,12 @@ export function CanvasView({
       };
       containerRef.current?.setPointerCapture?.(event.pointerId ?? 0);
     },
-    [spacePressed],
+    [panMode],
   );
 
   const handlePortDragStart = useCallback(
     (cardId: string, side: AnchorSide, event: ReactPointerEvent<HTMLElement>) => {
-      if (spacePressed || (event.button ?? 0) !== 0) return;
+      if (panMode || (event.button ?? 0) !== 0) return;
       const rect = containerRef.current?.getBoundingClientRect();
       const vp = viewportRef.current;
       const worldPt = screenToWorld(
@@ -651,7 +628,7 @@ export function CanvasView({
         // Ignore synthetic pointer events in tests.
       }
     },
-    [spacePressed],
+    [panMode],
   );
 
   const handleContainerPointerDown = useCallback(
@@ -659,8 +636,8 @@ export function CanvasView({
       lastPointerClientRef.current = { clientX: event.clientX, clientY: event.clientY };
       setContextMenu(null);
 
-      // Middle-mouse drag OR Space+Left-click always pans.
-      if (event.button === 1 || (spacePressed && (event.button ?? 0) === 0)) {
+      // Middle-mouse drag OR Pan mode (H / Space / stylus pan) + Primary drag always pans.
+      if (event.button === 1 || (panMode && (event.button ?? 0) === 0)) {
         event.preventDefault();
         gestureRef.current = {
           kind: "pan",
@@ -684,7 +661,7 @@ export function CanvasView({
         setEditingCardId(null);
       }
     },
-    [spacePressed, toolConfig.tool],
+    [panMode, toolConfig.tool],
   );
 
   const handleContainerPointerMove = useCallback(
@@ -890,7 +867,7 @@ export function CanvasView({
 
   const handleCanvasDoubleClick = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>) => {
-      if (toolConfig.tool !== "select" || spacePressed) return;
+      if (toolConfig.tool !== "select" || panMode) return;
       const target = asHtmlElement(event.target);
       if (target?.closest(".canvas-card") || target?.closest(".canvas-hud")) {
         return;
@@ -908,7 +885,7 @@ export function CanvasView({
       setSelectedCardId(card.id);
       setEditingCardId(card.id);
     },
-    [getInsertionWorldPoint, onCommitCards, spacePressed, toolConfig.tool],
+    [getInsertionWorldPoint, onCommitCards, panMode, toolConfig.tool],
   );
 
   const handleZoomByFactor = useCallback(
@@ -951,11 +928,11 @@ export function CanvasView({
   }, [strokes]);
 
   const effectiveInkToolConfig = useMemo<InkToolConfig>(
-    () => (spacePressed || isPanning ? { ...toolConfig, tool: "select" } : toolConfig),
-    [spacePressed, isPanning, toolConfig],
+    () => (panMode || isPanning ? { ...toolConfig, tool: "select" } : toolConfig),
+    [panMode, isPanning, toolConfig],
   );
 
-  const cardsInteractive = toolConfig.tool === "select" && !spacePressed && !isPanning;
+  const cardsInteractive = toolConfig.tool === "select" && !panMode && !isPanning;
   const zoomPercent = Math.round(viewport.zoom * 100);
   const contextMenuAnchoredCount = contextMenu
     ? (anchoredCountByCardId.get(contextMenu.cardId) ?? 0)
@@ -965,7 +942,7 @@ export function CanvasView({
     <div
       ref={containerRef}
       className="canvas-view"
-      data-panning={isPanning ? "active" : spacePressed ? "ready" : "off"}
+      data-panning={isPanning ? "active" : panMode ? "ready" : "off"}
       data-drag-over={isDragOver ? "true" : "false"}
       aria-label="Infinite Canvas"
       onPointerDown={handleContainerPointerDown}

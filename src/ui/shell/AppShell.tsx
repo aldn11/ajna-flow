@@ -3,13 +3,15 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AlertCircle, PanelLeft, Settings, X } from "lucide-react";
 import { type DialogClient, createDefaultDialogClient } from "../../adapters/tauri/dialogClient";
 import { type SettingsClient, isTauriRuntime } from "../../adapters/tauri/settingsClient";
+import { type TabletClient, createDefaultTabletClient } from "../../adapters/tauri/tabletClient";
 import { type VaultClient, createDefaultVaultClient } from "../../adapters/tauri/vaultClient";
-import { PinnedPdfView } from "../../renderer/pdf/PinnedPdfView";
+import { PinnedPdfView, useShortcutDispatcher } from "../../renderer";
 import { CanvasDocumentHost } from "../canvas/CanvasDocumentHost";
 import { InkDocumentHost } from "../ink/InkDocumentHost";
 import { NotebookDocumentHost } from "../notebook/NotebookDocumentHost";
 import { useInkToolStore } from "../stores/inkToolStore";
 import { useSettingsStore } from "../stores/settingsStore";
+import { useTabletStore } from "../stores/tabletStore";
 import { useTabsStore } from "../stores/tabsStore";
 import { useToastStore } from "../stores/toastStore";
 import { useVaultStore } from "../stores/vaultStore";
@@ -26,6 +28,7 @@ export interface AppShellProps {
   settingsClient: SettingsClient;
   vaultClient?: VaultClient;
   dialogClient?: DialogClient;
+  tabletClient?: TabletClient;
   sidebarContent?: ReactNode;
   children?: ReactNode;
 }
@@ -34,6 +37,7 @@ export function AppShell({
   settingsClient,
   vaultClient: providedVaultClient,
   dialogClient: providedDialogClient,
+  tabletClient: providedTabletClient,
   sidebarContent,
   children,
 }: AppShellProps) {
@@ -44,6 +48,10 @@ export function AppShell({
   const dialogClient = useMemo(
     () => providedDialogClient ?? createDefaultDialogClient(),
     [providedDialogClient],
+  );
+  const tabletClient = useMemo(
+    () => providedTabletClient ?? createDefaultTabletClient(),
+    [providedTabletClient],
   );
 
   const sidebarOpen = useTabsStore((state) => state.sidebarOpen);
@@ -59,6 +67,7 @@ export function AppShell({
   const syncInkPresets = useInkToolStore((state) => state.syncFromAppSettings);
   const modalOpen = useSettingsStore((state) => state.modalOpen);
   const openSettingsModal = useSettingsStore((state) => state.openModal);
+  const detectTablets = useTabletStore((state) => state.detect);
   const pushToast = useToastStore((state) => state.pushToast);
 
   const vaultStatus = useVaultStore((state) => state.status);
@@ -81,6 +90,12 @@ export function AppShell({
       pushToast("warning", "Unable to load saved settings; using defaults.");
     });
   }, [hydrateSettings, settingsClient, pushToast]);
+
+  useEffect(() => {
+    void detectTablets(tabletClient);
+  }, [detectTablets, tabletClient]);
+
+  useShortcutDispatcher({ enabled: !modalOpen });
 
   const inkPresetsHydratedRef = useRef(false);
 
@@ -296,6 +311,7 @@ export function AppShell({
         settingsClient={settingsClient}
         vaultClient={vaultClient}
         dialogClient={dialogClient}
+        tabletClient={tabletClient}
       />
       <ToastHost />
     </div>

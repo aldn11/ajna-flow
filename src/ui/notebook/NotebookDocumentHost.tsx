@@ -21,7 +21,7 @@ import {
   updatePageStrokes,
   updatePageTemplate,
 } from "../../domain";
-import { NotebookView, isEditableTarget } from "../../renderer";
+import { NotebookView, useRegisterShortcutHandlers } from "../../renderer";
 import { type PdfDocumentHandle, loadPdfDocument } from "../../renderer/pdf/pdfEngine";
 import { PdfPageRenderer } from "../../renderer/pdf/PdfPageRenderer";
 import { InkToolbar } from "../ink/InkToolbar";
@@ -208,23 +208,13 @@ export function NotebookDocumentHost({
     }
   }, [documentId, redoHistoryStore, persistPages]);
 
-  useEffect(() => {
-    if (modalOpen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!event.ctrlKey || event.altKey || event.metaKey) return;
-      if (isEditableTarget(event.target)) return;
-      const key = event.key.toLowerCase();
-      if (key === "z" && !event.shiftKey) {
-        event.preventDefault();
-        handleUndo();
-      } else if ((key === "z" && event.shiftKey) || (key === "y" && !event.shiftKey)) {
-        event.preventDefault();
-        handleRedo();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [modalOpen, handleUndo, handleRedo]);
+  useRegisterShortcutHandlers(
+    {
+      undo: handleUndo,
+      redo: handleRedo,
+    },
+    !modalOpen,
+  );
 
   const bundleRelPath = openDocRecord?.bundleRelPath ?? "";
 

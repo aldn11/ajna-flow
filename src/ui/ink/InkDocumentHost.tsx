@@ -7,7 +7,7 @@ import {
   canUndo,
   parseStoredStrokes,
 } from "../../domain";
-import { InkSurface } from "../../renderer";
+import { InkSurface, useRegisterShortcutHandlers } from "../../renderer";
 import { useInkHistoryStore } from "../stores/inkHistoryStore";
 import { buildActiveToolConfig, useInkToolStore } from "../stores/inkToolStore";
 import { useSettingsStore } from "../stores/settingsStore";
@@ -125,29 +125,13 @@ export function InkDocumentHost({ documentId, vaultClient, settingsClient }: Ink
     }
   }, [documentId, redoHistoryStore, persistStrokes]);
 
-  useEffect(() => {
-    if (modalOpen) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!event.ctrlKey || event.altKey || event.metaKey) return;
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
-        return;
-      }
-
-      const key = event.key.toLowerCase();
-      if (key === "z" && !event.shiftKey) {
-        event.preventDefault();
-        handleUndo();
-      } else if ((key === "z" && event.shiftKey) || (key === "y" && !event.shiftKey)) {
-        event.preventDefault();
-        handleRedo();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [modalOpen, handleUndo, handleRedo]);
+  useRegisterShortcutHandlers(
+    {
+      undo: handleUndo,
+      redo: handleRedo,
+    },
+    !modalOpen,
+  );
 
   return (
     <div className="ink-document-host">
